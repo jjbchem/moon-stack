@@ -1,7 +1,7 @@
 // One copy of Moon Stack's engine (moonstack/src as WebAssembly) in its own thread. The page sends it the same words Pluton's
 // server gives pluton_moon (read / align / stack / render / looks) and moves files in and out of its memory. Photos are lent
 // to it read-only (WORKERFS): nothing is uploaded anywhere.
-let mod = null, last = null, cur = 0, mounts = 0;
+let mod = null, last = null, cur = 0, mounts = 0, said = [];   // said: the engine's own last error lines
 
 function line(t) {
   let d; try { d = JSON.parse(t); } catch (e) { return; }
@@ -11,7 +11,7 @@ function line(t) {
 
 async function boot(flavour) {
   const { default: createMoon } = await import(`./moon-${flavour}.js`);
-  mod = await createMoon({ print: line, printErr: () => {} });
+  mod = await createMoon({ print: line, printErr: (t) => { said.push(String(t)); if (said.length > 8) said.shift(); } });
   for (const d of ['/work', '/in', '/map']) mod.FS.mkdir(d);
 }
 
@@ -22,17 +22,21 @@ function mkdirs(path) {
 
 const ops = {
   boot: async ({ flavour }) => { await boot(flavour); return { ok: 1, threads: flavour === 'mt' }; },
+  // A failure the engine can't catch (abort, a trap) leaves it unusable: dead tells the page to start a fresh one.
   run: ({ args }) => {
-    last = null;
+    last = null; said = [];
     try { mod.callMain(args); } catch (e) {
       if (e && e.name === 'ExitStatus') return last || { ok: 0, error: 'The engine stopped unexpectedly.' };
-      let why = String(e && e.message || e);
-      if (typeof WebAssembly.Exception === 'function' && e instanceof WebAssembly.Exception && mod.getExceptionMessage) { try { why = mod.getExceptionMessage(e).filter(Boolean).join(': '); } catch (x) { /* keep it */ } }
-      if (/bad_alloc|memory|abort/i.test(why)) return { ok: 0, error: 'The browser ran out of memory for this many photos. Try fewer, or a smaller Size.' };
-      return { ok: 0, error: `The engine stopped: ${why}` };
+      let why = String(e && e.message || e), dead = true;
+      if (typeof WebAssembly.Exception === 'function' && e instanceof WebAssembly.Exception && mod.getExceptionMessage) { try { why = mod.getExceptionMessage(e).filter(Boolean).join(': '); dead = false; } catch (x) { /* keep it */ } }
+      const all = [why, ...said].join(' ');
+      if (/bad_alloc|out of memory|OOM|enlarge memory|Cannot allocate|RangeError: Array buffer/i.test(all)) return { ok: 0, dead, memory: true, error: 'The browser ran out of memory for this. Try a smaller Size, or fewer photos.' };
+      const words = said.filter((t) => /\w/.test(t)).slice(-2).join(' ').replace(/Build with -sASSERTIONS.*$/, '').trim();
+      return { ok: 0, dead, error: `The engine stopped: ${words || why}` };
     }
-    return last || { ok: 0, error: 'The engine stopped unexpectedly (the browser may be short of memory).' };
+    return last || { ok: 0, dead: true, error: 'The engine stopped unexpectedly (the browser may be short of memory).' };
   },
+  mem: () => (mod.HEAP8 ? mod.HEAP8.buffer.byteLength : 0),
   // a photo the user chose, lent read-only at /in/<n>/<name>
   mount: ({ file }) => { const dir = `/in/${++mounts}`; mod.FS.mkdir(dir); mod.FS.mount(mod.WORKERFS, { files: [file] }, dir); return { path: `${dir}/${file.name}`, dir }; },
   unmount: ({ dir }) => { try { mod.FS.unmount(dir); mod.FS.rmdir(dir); } catch (e) { /* gone */ } return {}; },

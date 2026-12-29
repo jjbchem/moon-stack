@@ -41,12 +41,32 @@ class Engine {
   async run(args, tick) {
     await this.ready;
     const out = await this.call('run', { args: args.map(String) }, tick);
-    if (!out.ok) throw new Bad(out.error || 'The stacking engine failed.');
+    if (!out.ok) {
+      const err = new Bad(out.error || 'The stacking engine failed.'); err.memory = !!out.memory;
+      if (out.dead) this.restart(err);   // what it was holding is put back from here when next needed
+      throw err;
+    }
     return out;
   }
   restart(why) { this.w.terminate(); this.fail(why || new Stopped()); this.start(); }
 }
 const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 8;
+
+// ---------------------------------------------------------------- memory
+// A browser tab gives the engine at most 4 GB (less in Safari, far less on a phone), and running out ends it. Measured on
+// 204 photos (Dec 28, 2026): 128 MB to start, lining up takes about 4.5 times the cut photos, stacking and developing
+// up to about 150 bytes per stacked pixel; the stack is about 2.5 moon radii (on the sensor) times Size across.
+const MB = 1048576, ua = navigator.userAgent;
+const appleTouch = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
+const BUDGET = (Number(new URLSearchParams(location.search).get('budget')) || (appleTouch ? 900 : safari ? 2000 : memory <= 4 ? 1500 : 2800)) * MB;   // budget=<MB> in the address to try it smaller
+function sizes(s) {
+  const good = s.photos.filter((p) => p.ok && cuts.has(p.key));
+  const bytes = good.reduce((a, p) => a + cuts.get(p.key).mrw.byteLength, 0), rs = good.map((p) => p.r).sort((a, b) => a - b);
+  return { n: good.length, bytes, r: rs.length ? rs[rs.length >> 1] : 0 };
+}
+const lineUpNeeds = (z) => 128 * MB + 4.5 * z.bytes;
+const stackNeeds = (z, scale) => 128 * MB + z.bytes + 150 * (2.5 * z.r * scale) ** 2;
 let main = null, readers = [];
 function engines() {
   if (!main) {
@@ -175,7 +195,11 @@ async function give(keys) {
 const tick = (s) => (d) => { if (!s._stop) Object.assign(s, { text: d.step, done: d.done, total: d.total }); };
 
 async function align(s) {
-  const good = s.photos.filter((p) => p.ok);
+  const good = s.photos.filter((p) => p.ok), z = sizes(s);
+  if (lineUpNeeds(z) > BUDGET) {
+    const most = Math.max(2, Math.floor((BUDGET - 128 * MB) / (4.5 * z.bytes / z.n)));
+    throw new Bad(`With a moon this big in the frame, that's more photos than this browser can hold at once. Try again with about ${most} of them.`);
+  }
   Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' });
   await main.ready; await give(good.map((p) => p.key));
   await main.call('put', { path: `/sets/${s.id}/list.txt`, data: new TextEncoder().encode(good.map((p) => `/cuts/${p.key}.mrw\n`).join('')).buffer });
@@ -188,7 +212,11 @@ async function align(s) {
 
 async function stack(s) {
   const o = s.opts, rev = s.rev + 1;
-  Object.assign(s, { phase: 'stacking', done: 0, total: 0, text: '' });
+  Object.assign(s, { phase: 'stacking', done: 0, total: 0, text: '', note: '' });
+  // the biggest Size up to the one chosen that fits in the browser's memory
+  const z = sizes(s), want = o.scale, fits = [want, 1.5, 1].filter((x) => x <= want).find((x) => stackNeeds(z, x) <= BUDGET);
+  if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge.');
+  if (fits !== want) { o.scale = fits; s.note = `Stacked at ${fits}x: ${want}x would need more memory than this browser allows.`; }
   const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
   if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
   await setReady(s, false);

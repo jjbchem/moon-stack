@@ -117,9 +117,9 @@ export default async function stacker(view, ctx) {
     if (s.phase === 'ready' || s.rev) { st.last = s.id; keep(); }
     empty.hidden = true; main.hidden = !s.rev;
     const busyNow = !['ready', 'failed', 'stopped'].includes(s.phase);
-    work.hidden = !busyNow && !!s.rev && !s.error;
+    work.hidden = !busyNow && !!s.rev && !s.error && !s.note;
     drawWork(busyNow); drawPhotos();
-    if (s.rev && `${s.id}.${s.rev}` !== shownRev) { shownRev = `${s.id}.${s.rev}`; fit(); drawStats(); drawZoom(); drawSliders(); refresh(); refreshOne(); drawLooks(); drawSave(); }
+    if (s.rev && `${s.id}.${s.rev}` !== shownRev) { shownRev = `${s.id}.${s.rev}`; if (!fresh) { opts = JSON.parse(JSON.stringify(s.opts)); drawChoices(); drawPhotos(); } fit(); drawStats(); drawZoom(); drawSliders(); refresh(); refreshOne(); drawLooks(); drawSave(); }
     if (busyNow) poll();
   }
   async function poll() {
@@ -142,7 +142,7 @@ export default async function stacker(view, ctx) {
     } else if (set.phase === 'failed' || set.phase === 'stopped' || set.error) {
       work.append(h('div.row.wrap', h('span.led.' + (set.phase === 'stopped' ? 'y' : 'r')), h('span', set.phase === 'stopped' ? 'Stopped.' : set.error), h('span.grow'),
         set.rev ? null : h('button.btn.sm', { onclick: () => { set = null; drawEmpty(); } }, 'Choose other photos')));
-    }
+    } else if (set.note) work.append(h('div.row.wrap', h('span.led.y'), h('span', set.note)));   // e.g. the web version stacked at a smaller Size to fit
   }
 
   // ---------------------------------------------------------------- the photos and how they're stacked
