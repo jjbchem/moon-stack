@@ -10,3 +10,14 @@ main.view { margin: 0 auto; }
 .mw-foot p { margin: 6px 0; max-width: 900px; }
 .mw-foot a { color: var(--muted); }
 @media (max-width: 700px) { .mw-head { padding: 14px 14px 8px; } .mw-foot { padding: 0 14px 30px; } }
+.mw-get { margin-left: auto; }
+.mw-app { max-width: 680px; width: calc(100% - 32px); max-height: calc(100% - 48px); overflow: auto; padding: 22px 26px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); color: var(--ink); line-height: 1.55; font-size: 14px; }
+.mw-app::backdrop { background: rgba(0, 0, 0, .6); }
+.mw-app h2 { margin: 0 0 8px; font-family: var(--display); font-size: 20px; }
+.mw-app h3 { margin: 20px 0 6px; font-size: 15px; }
+.mw-app ol { margin: 4px 0 0; padding-left: 22px; } .mw-app li { margin: 4px 0; }
+.mw-app .mw-x { float: right; margin: 0 0 8px 12px; }
+.mw-dl { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 6px; } .mw-dl a { text-decoration: none; }
+.mw-small { color: var(--muted); font-size: 12.5px; }
+.mw-update { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mw-update b { font-weight: 600; } .mw-update .btn { text-decoration: none; }

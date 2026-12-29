@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://jjbchem.github.io; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Stack hundreds of handheld moon raws into one sharp moon, right in your browser. Your photos never leave your computer.">
 <meta name="theme-color" content="#07060b">
 <title>Moon Stack</title>
@@ -17,7 +17,8 @@
   <header class="mw-head">
     <img src="img/moon.svg" alt="" width="26" height="26">
     <h1>Moon Stack</h1>
-    <span class="mw-sub">Many raws of the moon in, one sharp moon out. It all runs in your browser: your photos never leave your computer.</span>
+    <span class="mw-sub" id="mw-sub">Many raws of the moon in, one sharp moon out. It all runs in your browser: your photos never leave your computer.</span>
+    <button class="btn sm mw-get" id="mw-get" type="button">Get the app</button>
   </header>
   <main class="view" id="view"><div class="mw-loading"><span class="spin"></span> Starting the stacking engine…</div><noscript>Moon Stack needs JavaScript.</noscript></main>
   <footer class="mw-foot">
@@ -27,6 +28,44 @@
   </footer>
 </div>
 <div class="toast" id="toast" role="status"><i></i><span></span></div>
+<dialog class="mw-app" id="mw-app" aria-labelledby="mw-app-h">
+  <form method="dialog" class="mw-x"><button class="btn sm" aria-label="Close">Close</button></form>
+  <h2 id="mw-app-h">The Moon Stack app</h2>
+  <p>The app runs this same page with the engine running right on your computer instead of inside the browser. A browser
+    page only gets a few GB of memory, which a big moon or a lot of photos can run out of. The app can use all of your
+    computer's memory and every core, so big moons, 100+ photos, 2x and 3x all work, and it's faster. Your photos still
+    never leave your computer. It's free.</p>
+  <div class="mw-dl">
+    <a class="btn primary" id="mw-dl-win" href="https://github.com/jjbchem/moon-stack/releases/latest/download/MoonStack-Windows.zip" rel="noopener">Download for Windows</a>
+    <a class="btn primary" id="mw-dl-mac" href="https://github.com/jjbchem/moon-stack/releases/latest/download/MoonStack-Mac.zip" rel="noopener">Download for Mac</a>
+  </div>
+  <p class="mw-small">Windows 10 or 11 (64-bit). macOS 11 or later, Apple silicon or Intel. <span id="mw-latest"></span></p>
+
+  <h3 data-os="windows">Installing on Windows</h3>
+  <ol data-os="windows">
+    <li>Open your Downloads, right-click <b>MoonStack-Windows.zip</b> and choose <b>Extract All</b>, then <b>Extract</b>.</li>
+    <li>In the <b>Moon Stack</b> folder that appears, double-click <b>Moon Stack</b> (Moon Stack.exe). You can move the whole folder anywhere first, for example to Documents.</li>
+    <li>The first time, Windows may show <i>"Windows protected your PC"</i>, because the app isn't signed with a paid certificate. Click <b>More info</b>, then <b>Run anyway</b>. It only asks once.</li>
+    <li>Moon Stack opens in your web browser, and a small Moon Stack window stays open while it runs. Close that window to quit.</li>
+  </ol>
+  <h3 data-os="mac">Installing on a Mac</h3>
+  <ol data-os="mac">
+    <li>Open your Downloads and double-click <b>MoonStack-Mac.zip</b> if it isn't unzipped already.</li>
+    <li>Drag <b>Moon Stack</b> into your <b>Applications</b> folder.</li>
+    <li>Open it. The first time, macOS says it can't check Moon Stack for malicious software, because the app isn't notarized by Apple (that needs a paid developer account). Click <b>Done</b>, then open <b>System Settings › Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b> next to Moon Stack and confirm. On macOS 14 or older you can instead right-click Moon Stack, choose <b>Open</b>, then <b>Open</b>. It only asks once.</li>
+    <li>Moon Stack opens in your web browser and shows in the Dock while it runs. Quit it from the Dock (right-click › Quit) or with ⌘Q.</li>
+  </ol>
+
+  <h3>Updates</h3>
+  <p>Each time you open the app it checks this site for a newer version. When there is one, a note at the top of the page
+    says what's new, with a download button. To update:</p>
+  <ol>
+    <li data-os="windows">Windows: quit Moon Stack (close its small window), extract the new download, and put the new <b>Moon Stack</b> folder where the old one was (delete the old folder, or choose <b>Replace</b>).</li>
+    <li data-os="mac">Mac: quit Moon Stack, unzip the new download, and drag the new Moon Stack into Applications, choosing <b>Replace</b>. macOS may ask once more, as in step 3 above.</li>
+    <li>Your presets and settings are kept: your web browser stores them, not the app.</li>
+  </ol>
+  <p class="mw-small">Your photos are read from your own disk and handed to the engine on your computer; nothing is uploaded. The app only listens to your own computer (127.0.0.1), not the network.</p>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -30,7 +30,7 @@ const ops = {
       let why = String(e && e.message || e), dead = true;
       if (typeof WebAssembly.Exception === 'function' && e instanceof WebAssembly.Exception && mod.getExceptionMessage) { try { why = mod.getExceptionMessage(e).filter(Boolean).join(': '); dead = false; } catch (x) { /* keep it */ } }
       const all = [why, ...said].join(' ');
-      if (/bad_alloc|out of memory|OOM|enlarge memory|Cannot allocate|RangeError: Array buffer/i.test(all)) return { ok: 0, dead, memory: true, error: 'The browser ran out of memory for this. Try a smaller Size, or fewer photos.' };
+      if (/bad_alloc|out of memory|OOM|enlarge memory|Cannot allocate|RangeError: Array buffer/i.test(all)) return { ok: 0, dead, memory: true, error: 'The browser ran out of memory for this. Try a smaller Size, or fewer photos. The Moon Stack app (Get the app, top right) has no such limit.' };
       const words = said.filter((t) => /\w/.test(t)).slice(-2).join(' ').replace(/Build with -sASSERTIONS.*$/, '').trim();
       return { ok: 0, dead, error: `The engine stopped: ${words || why}` };
     }

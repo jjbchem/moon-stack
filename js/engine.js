@@ -15,13 +15,67 @@ const SETTINGS = 'moonstack.settings';
 class Stopped extends Error {}
 class Bad extends Error {}
 
+// ---------------------------------------------------------------- the Moon Stack app
+// The downloadable app (moonapp/) serves these same files from the computer itself, with /native.json saying so (the
+// website has none). Then each engine is a NativePort instead of a worker: the same jobs, sent to the app, which runs
+// the real engine (pluton_moon) in a folder of its own. No browser memory limit, and every core.
+const NATIVE = await (async () => {
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return null;
+  try { const r = await fetch('native.json', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); if (j.app && j.key) return j; } } catch (e) { /* the website */ }
+  return null;
+})();
+class NativePort {
+  constructor() {
+    this.id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    this.ctl = new AbortController(); this.onmessage = null; this.onerror = null;
+    this.opened = this.ask('open');
+  }
+  ask(op, q = {}, body = null, signal = this.ctl.signal) {
+    const u = new URL(`app/${op}`, location.href); u.searchParams.set('port', this.id); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
+    return fetch(u, { method: 'POST', headers: { 'X-Moon-Key': NATIVE.key }, body, signal }).then(async (r) => {
+      if (!r.ok) { let why = `The Moon Stack app said no (${r.status}).`; try { why = (await r.json()).error || why; } catch (e) { /* plain */ } throw new Error(why); }
+      return r;
+    }, (e) => { throw new Error(e.name === 'AbortError' ? 'Stopped.' : 'The Moon Stack app isn\'t running. Open it again, then reload this page.'); });
+  }
+  postMessage(m) {
+    const { id } = m;
+    this.job(m).then((result) => this.onmessage && this.onmessage({ data: { id, result } }), (e) => this.onmessage && this.onmessage({ data: { id, error: String(e.message || e) } }));
+  }
+  async job({ id, op, ...m }) {
+    await this.opened;
+    const json = async (r) => r.json();
+    if (op === 'boot') return { ok: 1, threads: true };
+    if (op === 'mem') return 0;
+    if (op === 'run') {
+      const r = await this.ask('run', {}, JSON.stringify({ args: m.args }));
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', last = null, exit = null;
+      const line = (t) => { let d; try { d = JSON.parse(t); } catch (e) { return; } if (d && 'step' in d) this.onmessage && this.onmessage({ data: { id, step: d } }); else if (d && '_exit' in d) exit = d._exit; else last = d; };
+      for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let e; while ((e = buf.indexOf('\n')) >= 0) { line(buf.slice(0, e)); buf = buf.slice(e + 1); } }
+      if (buf.trim()) line(buf);
+      return last || { ok: 0, error: exit === null ? 'The Moon Stack app stopped.' : `The engine stopped unexpectedly (code ${exit}).` };
+    }
+    if (op === 'mount') return json(await this.ask('mount', { name: m.file.name }, m.file));
+    if (op === 'unmount') { await this.ask('unmount', { dir: m.dir }); return {}; }
+    if (op === 'put') { await this.ask('put', { path: m.path }, m.data); return {}; }
+    if (op === 'get') return new Uint8Array(await (await this.ask('get', { path: m.path })).arrayBuffer());
+    if (op === 'rm') { await this.ask('rm', {}, JSON.stringify({ paths: m.paths })); return {}; }
+    if (op === 'has') return (await json(await this.ask('has', { path: m.path }))).has;
+    if (op === 'cuts') {   // the app keeps them on disk: send just the ones it hasn't got
+      for (const b of m.blobs) if (!(await json(await this.ask('has', { path: `/cuts/${b.name}` }))).has) await this.ask('put', { path: `/cuts/${b.name}` }, b.data);
+      return {};
+    }
+    throw new Error(`No such job: ${op}`);
+  }
+  terminate() { this.ctl.abort(); this.ask('close', {}, null, null).catch(() => {}); }
+}
+
 // ---------------------------------------------------------------- engine workers
 // threads=0 in the address runs it the way browsers without shared memory do
-const threads = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && !/[?&]threads=0\b/.test(location.search);
+const threads = !!NATIVE || (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && !/[?&]threads=0\b/.test(location.search));
 class Engine {
   constructor(flavour) { this.flavour = flavour; this.n = 0; this.wait = new Map(); this.start(); }
   start() {
-    this.w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    this.w = NATIVE ? new NativePort() : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.w.onmessage = (e) => {
       const { id, step, result, error } = e.data, p = this.wait.get(id);
       if (!p) return;
@@ -51,7 +105,7 @@ class Engine {
   restart(why) { this.w.terminate(); this.fail(why || new Stopped()); this.start(); }
   close() { this.w.terminate(); this.fail(new Stopped()); }
 }
-const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 8;
+const cores = (NATIVE && NATIVE.cores) || navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 8;
 
 // ---------------------------------------------------------------- memory
 // A browser tab gives the engine at most 4 GB (less in Safari, far less on a phone), and running out ends it, and an
@@ -69,18 +123,18 @@ const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
 const BUSY = 'moonstack.busy', LEARNED = 'moonstack.budget';
 const store = (k, v, where = localStorage) => { try { if (v == null) where.removeItem(k); else where.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) { /* private window */ } };
 const recall = (k, where = localStorage) => { try { return JSON.parse(where.getItem(k)); } catch (e) { return null; } };
-const STARTING = (appleTouch ? 900 : safari ? 1500 : memory <= 4 ? 1500 : 2800) * MB;
+const STARTING = NATIVE ? Infinity : (appleTouch ? 900 : safari ? 1500 : memory <= 4 ? 1500 : 2800) * MB;   // the app has no such limit
 let notice = '';
 {
   const was = recall(BUSY, sessionStorage); store(BUSY, null, sessionStorage);
-  if (was && was.mb) {
+  if (was && was.mb && !NATIVE) {
     const mb = Math.max(500, Math.round(Math.min(was.mb, recall(LEARNED) || 1e9, STARTING / MB) * 0.6));
     store(LEARNED, mb);
-    notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Moon Stack keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size.`;
+    notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Moon Stack keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size. The Moon Stack app (Get the app, top right) has no such limit.`;
   }
 }
-const BUDGET = (Number(new URLSearchParams(location.search).get('budget')) || Math.min(STARTING / MB, recall(LEARNED) || 1e9)) * MB;   // budget=<MB> in the address to try it smaller
-const busy = (what, n, bytes) => store(BUSY, { what, n, mb: Math.round(bytes / MB) }, sessionStorage);
+const BUDGET = NATIVE ? Infinity : (Number(new URLSearchParams(location.search).get('budget')) || Math.min(STARTING / MB, recall(LEARNED) || 1e9)) * MB;   // budget=<MB> in the address to try it smaller
+const busy = (what, n, bytes) => { if (!NATIVE) store(BUSY, { what, n, mb: Math.round(bytes / MB) }, sessionStorage); };
 function sizes(s) {
   const good = s.photos.filter((p) => p.ok && cuts.has(p.key));
   const bytes = good.reduce((a, p) => a + cuts.get(p.key).mrw.size, 0), rs = good.map((p) => p.r).sort((a, b) => a - b);
@@ -100,7 +154,7 @@ function engines() {
 }
 function openReaders() {
   if (readers.length) return;
-  const n = memory <= 4 || appleTouch || safari || recall(LEARNED) ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
+  const n = NATIVE ? Math.max(2, Math.min(4, Math.floor(cores / 2)))   /* a browser opens 6 connections to one address at most: 2 stay free */ : memory <= 4 || appleTouch || safari || recall(LEARNED) ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
   readers = Array.from({ length: n }, () => new Engine('st'));
 }
 function closeReaders() { for (const r of readers) r.close(); readers = []; }
@@ -238,12 +292,12 @@ async function align(s) {
   const good = s.photos.filter((p) => p.ok), z = sizes(s), T = lineUpThreads(z);
   if (!T) {
     const most = Math.max(2, Math.floor((BUDGET - 128 * MB - 24 * z.one) / (4 * z.one)));
-    throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them.`);
+    throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them. The Moon Stack app (Get the app, top right) has no such limit.`);
   }
   Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' }); busy('lining up', z.n, lineUpNeeds(z, T));
   await main.ready; await give(good.map((p) => p.key));
   await main.call('put', { path: `/sets/${s.id}/list.txt`, data: new TextEncoder().encode(good.map((p) => `/cuts/${p.key}.mrw\n`).join('')).buffer });
-  const out = await main.run(['align', `/sets/${s.id}`, `--threads=${T}`], tick(s));
+  const out = await main.run(['align', `/sets/${s.id}`, ...(NATIVE ? [] : [`--threads=${T}`])], tick(s));
   const best = Math.max(...out.frames.map((f) => f.q), 0) || 1;
   good.forEach((p, i) => { const f = out.frames[i]; Object.assign(p, { ok: !!f.ok, why: f.why, q: Math.round(f.q / best * 1000) / 1000, turn: f.turn, shimmer: f.shimmer }); });
   s.order = good.map((p) => p.key); s.best = good[out.ref].key;
@@ -255,13 +309,13 @@ async function stack(s) {
   Object.assign(s, { phase: 'stacking', done: 0, total: 0, text: '', note: '' });
   // the biggest Size up to the one chosen that fits in the browser's memory
   const z = sizes(s), want = o.scale, fits = [want, 1.5, 1].filter((x) => x <= want).find((x) => stackNeeds(z, x) <= BUDGET);
-  if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge.');
+  if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge. The Moon Stack app (Get the app, top right) has no such limit.');
   busy('stacking', z.n, Math.max(stackNeeds(z, fits), recall(BUSY, sessionStorage)?.mb * MB || 0));
-  if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}.`; }
+  if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}. The Moon Stack app (top right) can make it bigger.`; }
   const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
   if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
   await setReady(s, false);
-  const out = await main.run(['stack', `/sets/${s.id}`, `scale=${o.scale}`, `keep=${o.keep}`, `local=${o.local ? 1 : 0}`, `reject=${o.reject ? 1 : 0}`, `out=stack_${rev}.msk`, ...(skip ? [`skip=${skip}`] : []), `--threads=${Math.min(8, MAXT)}`], tick(s));
+  const out = await main.run(['stack', `/sets/${s.id}`, `scale=${o.scale}`, `keep=${o.keep}`, `local=${o.local ? 1 : 0}`, `reject=${o.reject ? 1 : 0}`, `out=stack_${rev}.msk`, ...(skip ? [`skip=${skip}`] : []), ...(NATIVE ? [] : [`--threads=${Math.min(8, MAXT)}`])], tick(s));
   delete out.ok;
   s._msk = await main.call('get', { path: `/sets/${s.id}/stack_${rev}.msk` });
   main.call('rm', { paths: [`/sets/${s.id}/stack_${s.rev}.msk`] }).catch(() => {});
@@ -397,7 +451,7 @@ function route(method, url, body) {
 }
 // Pluton's api.get / api.post, answered here. A pick has to open its window inside the click, so nothing waits first.
 const call = (method, url, body) => { try { return Promise.resolve(route(method, url, body || {})); } catch (e) { return Promise.reject(e); } };
-export { notice };
+export { notice, NATIVE };
 export const api = {
   web: true,
   threads,
