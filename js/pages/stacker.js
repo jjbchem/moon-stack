@@ -82,13 +82,14 @@ export default async function stacker(view, ctx) {
   }
 
   // ---------------------------------------------------------------- choosing photos
-  let picking = false;
+  let picking = false, pickNo = 0;
   const status = h('div.small.soft.ir-status');
   async function pick(what) {
-    if (picking) { toast('The window is already open (it may be behind Pluton)'); return; }
+    if (picking && !api.web) { toast('The window is already open (it may be behind Pluton)'); return; }   // on the web a new click replaces it
     picking = true; status.textContent = what === 'files' ? 'Opening the file window…' : 'Opening the folder window…';
-    let r;
+    let r; const me = ++pickNo;
     try { r = await api.post('/api/stack/pick', { what, start: st.pickDir }); } catch (e) { toast(e.message, 'err'); }
+    if (me !== pickNo) return;
     picking = false; status.textContent = '';
     if (!alive() || !r) return;
     if (r.busy) { toast('A Pluton window is already open (it may be behind this one)'); return; }

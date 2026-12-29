@@ -63,7 +63,24 @@ const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemor
 const MB = 1048576, ua = navigator.userAgent;
 const appleTouch = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
-const BUDGET = (Number(new URLSearchParams(location.search).get('budget')) || (appleTouch ? 900 : safari ? 2000 : memory <= 4 ? 1500 : 2800)) * MB;   // budget=<MB> in the address to try it smaller
+// Safari closes a page it thinks uses too much memory and reloads it, with no warning to the page. So before each big
+// step the page notes what it's doing (sessionStorage lasts through that reload); finding the note on load means the
+// browser closed it, and the page then keeps to well under what that step needed (localStorage moonstack.budget, MB).
+const BUSY = 'moonstack.busy', LEARNED = 'moonstack.budget';
+const store = (k, v, where = localStorage) => { try { if (v == null) where.removeItem(k); else where.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) { /* private window */ } };
+const recall = (k, where = localStorage) => { try { return JSON.parse(where.getItem(k)); } catch (e) { return null; } };
+const STARTING = (appleTouch ? 900 : safari ? 1500 : memory <= 4 ? 1500 : 2800) * MB;
+let notice = '';
+{
+  const was = recall(BUSY, sessionStorage); store(BUSY, null, sessionStorage);
+  if (was && was.mb) {
+    const mb = Math.max(500, Math.round(Math.min(was.mb, recall(LEARNED) || 1e9, STARTING / MB) * 0.6));
+    store(LEARNED, mb);
+    notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Moon Stack keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size.`;
+  }
+}
+const BUDGET = (Number(new URLSearchParams(location.search).get('budget')) || Math.min(STARTING / MB, recall(LEARNED) || 1e9)) * MB;   // budget=<MB> in the address to try it smaller
+const busy = (what, n, bytes) => store(BUSY, { what, n, mb: Math.round(bytes / MB) }, sessionStorage);
 function sizes(s) {
   const good = s.photos.filter((p) => p.ok && cuts.has(p.key));
   const bytes = good.reduce((a, p) => a + cuts.get(p.key).mrw.size, 0), rs = good.map((p) => p.r).sort((a, b) => a - b);
@@ -83,7 +100,7 @@ function engines() {
 }
 function openReaders() {
   if (readers.length) return;
-  const n = memory <= 4 || appleTouch ? 1 : Math.max(1, Math.min(safari ? 2 : 3, Math.floor(cores / 4)));
+  const n = memory <= 4 || appleTouch || safari || recall(LEARNED) ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
   readers = Array.from({ length: n }, () => new Engine('st'));
 }
 function closeReaders() { for (const r of readers) r.close(); readers = []; }
@@ -105,14 +122,18 @@ function remember(list) {
   const pad = (n) => String(n).padStart(2, '0'), stamp = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   return { n: rows.length, groups: groups.reverse().map((g) => ({ n: g.length, from: stamp(g[0][0]), to: stamp(g.at(-1)[0]), paths: g.map((x) => x[1]) })) };
 }
-// the browser's own file window; must open straight from the click
+// the browser's own file window; must open straight from the click. The input stays in the page until it answers (Safari
+// can drop one that isn't, and the choice never arrives), and a new click replaces a window that never answered.
+let choosing = null;
 function chooser(what) {
+  if (choosing) choosing();
   return new Promise((ok, no) => {
-    const i = document.createElement('input'); i.type = 'file'; i.multiple = true;
+    const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.hidden = true;
     if (what === 'folder') i.webkitdirectory = true; else i.accept = '.cr3,.cr2,.crw,.dng,.nef,.nrw,.arw,.orf,.rw2,.pef,.srw,.3fr,.iiq';
-    i.onchange = () => { try { ok(i.files.length ? remember(i.files) : {}); } catch (e) { no(e); } };
-    i.oncancel = () => ok({});
-    i.click();
+    const done = (f) => { if (choosing === end) choosing = null; i.remove(); f(); }, end = () => done(() => ok({}));
+    i.onchange = () => done(() => { try { ok(i.files.length ? remember(i.files) : {}); } catch (e) { no(e); } });
+    i.oncancel = end; choosing = end;
+    document.body.append(i); i.click();
   });
 }
 // photos or folders dropped on the page
@@ -157,10 +178,11 @@ async function openSet(paths) {
 }
 
 async function guard(s, work) {
-  try { await work(); Object.assign(s, { phase: 'ready', text: '' }); }
+  try { await work(); Object.assign(s, { phase: 'ready', text: '' }); store(BUSY, null, sessionStorage); }
   catch (e) {
     if (e instanceof Stopped || s._stop) Object.assign(s, { phase: s.rev ? 'ready' : 'stopped', text: '' });
     else Object.assign(s, { phase: s.rev ? 'ready' : 'failed', text: '', error: e instanceof Bad ? e.message : `Something broke: ${e.message || e}` });
+    store(BUSY, null, sessionStorage);
   }
   s._stop = false;
 }
@@ -168,7 +190,8 @@ async function guard(s, work) {
 async function read(s) {
   Object.assign(s, { phase: 'reading', done: 0, total: s.photos.length });
   const queue = [...s.photos];
-  if (queue.some((p) => !cuts.has(p.key))) openReaders();
+  // no good guess of a reader's peak: a close while reading just lowers the budget
+  if (queue.some((p) => !cuts.has(p.key))) { openReaders(); busy('reading', queue.length, BUDGET); }
   // an engine's memory never shrinks: one grown big on other photos starts afresh (what it held comes back when needed)
   if (main && (await main.call('mem').catch(() => 0)) > 700 * MB) main.restart();
   const one = async (eng, ph) => {
@@ -217,7 +240,7 @@ async function align(s) {
     const most = Math.max(2, Math.floor((BUDGET - 128 * MB - 24 * z.one) / (4 * z.one)));
     throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them.`);
   }
-  Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' });
+  Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' }); busy('lining up', z.n, lineUpNeeds(z, T));
   await main.ready; await give(good.map((p) => p.key));
   await main.call('put', { path: `/sets/${s.id}/list.txt`, data: new TextEncoder().encode(good.map((p) => `/cuts/${p.key}.mrw\n`).join('')).buffer });
   const out = await main.run(['align', `/sets/${s.id}`, `--threads=${T}`], tick(s));
@@ -233,6 +256,7 @@ async function stack(s) {
   // the biggest Size up to the one chosen that fits in the browser's memory
   const z = sizes(s), want = o.scale, fits = [want, 1.5, 1].filter((x) => x <= want).find((x) => stackNeeds(z, x) <= BUDGET);
   if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge.');
+  busy('stacking', z.n, Math.max(stackNeeds(z, fits), recall(BUSY, sessionStorage)?.mb * MB || 0));
   if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}.`; }
   const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
   if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
@@ -373,6 +397,7 @@ function route(method, url, body) {
 }
 // Pluton's api.get / api.post, answered here. A pick has to open its window inside the click, so nothing waits first.
 const call = (method, url, body) => { try { return Promise.resolve(route(method, url, body || {})); } catch (e) { return Promise.reject(e); } };
+export { notice };
 export const api = {
   web: true,
   threads,

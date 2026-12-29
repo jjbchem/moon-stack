@@ -4,6 +4,7 @@ main.view { margin: 0 auto; }
 .mw-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; max-width: 1680px; margin: 0 auto; padding: 18px 28px 10px; }
 .mw-head h1 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: .02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .mw-sub { color: var(--muted); font-size: 13px; }
+.mw-notice { max-width: 1624px; margin: 0 auto 12px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent); background: color-mix(in srgb, var(--yellow) 9%, transparent); border-radius: 8px; font-size: 13px; }
 .mw-loading { display: flex; align-items: center; gap: 10px; color: var(--soft); padding: 40px 0; }
 .mw-foot { max-width: 1680px; margin: 0 auto; padding: 0 28px 40px; color: var(--faint); font-size: 12px; line-height: 1.6; }
 .mw-foot p { margin: 6px 0; max-width: 900px; }
