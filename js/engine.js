@@ -49,33 +49,44 @@ class Engine {
     return out;
   }
   restart(why) { this.w.terminate(); this.fail(why || new Stopped()); this.start(); }
+  close() { this.w.terminate(); this.fail(new Stopped()); }
 }
 const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 8;
 
 // ---------------------------------------------------------------- memory
-// A browser tab gives the engine at most 4 GB (less in Safari, far less on a phone), and running out ends it. Measured on
-// 204 photos (Dec 28, 2026): 128 MB to start, lining up takes about 4.5 times the cut photos, stacking and developing
-// up to about 150 bytes per stacked pixel; the stack is about 2.5 moon radii (on the sensor) times Size across.
+// A browser tab gives the engine at most 4 GB (less in Safari, far less on a phone), and running out ends it, and an
+// engine's memory never shrinks back. Measured (Dec 28, 2026) on 204 small cuts and on 15 cuts of a moon 2,100 pixels
+// across (14 MB each): 128 MB to start; lining up keeps about 4 times the cuts, plus about 12 times one cut for every
+// thread (16 threads: 3.1 GB, 8: 2.2 GB, 4: 1.5 GB for the 15); stacking and developing take up to about 150 bytes per
+// stacked pixel, the stack being about 2.5 moon radii (on the sensor) times Size across. A raw reader takes about
+// 200 MB over its start for a 45 MP raw, so readers are closed once the photos are read.
 const MB = 1048576, ua = navigator.userAgent;
 const appleTouch = /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
 const BUDGET = (Number(new URLSearchParams(location.search).get('budget')) || (appleTouch ? 900 : safari ? 2000 : memory <= 4 ? 1500 : 2800)) * MB;   // budget=<MB> in the address to try it smaller
 function sizes(s) {
   const good = s.photos.filter((p) => p.ok && cuts.has(p.key));
-  const bytes = good.reduce((a, p) => a + cuts.get(p.key).mrw.byteLength, 0), rs = good.map((p) => p.r).sort((a, b) => a - b);
-  return { n: good.length, bytes, r: rs.length ? rs[rs.length >> 1] : 0 };
+  const bytes = good.reduce((a, p) => a + cuts.get(p.key).mrw.size, 0), rs = good.map((p) => p.r).sort((a, b) => a - b);
+  return { n: good.length, bytes, one: good.length ? bytes / good.length : 0, r: rs.length ? rs[rs.length >> 1] : 0 };
 }
-const lineUpNeeds = (z) => 128 * MB + 4.5 * z.bytes;
+const lineUpNeeds = (z, T) => 128 * MB + 4 * z.bytes + 12 * z.one * T;
 const stackNeeds = (z, scale) => 128 * MB + z.bytes + 150 * (2.5 * z.r * scale) ** 2;
+const MAXT = threads ? Math.min(16, cores) : 1;
+// as many threads as fit (more than 8 hardly helps)
+const lineUpThreads = (z) => { for (let T = Math.min(8, MAXT); T >= 1; T--) if (lineUpNeeds(z, T) <= BUDGET) return T; return 0; };
 let main = null, readers = [];
 function engines() {
   if (!main) {
     main = new Engine(threads ? 'mt' : 'st');
-    const n = memory <= 4 ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
-    readers = Array.from({ length: n }, () => new Engine('st'));
   }
   return main;
 }
+function openReaders() {
+  if (readers.length) return;
+  const n = memory <= 4 || appleTouch ? 1 : Math.max(1, Math.min(safari ? 2 : 3, Math.floor(cores / 4)));
+  readers = Array.from({ length: n }, () => new Engine('st'));
+}
+function closeReaders() { for (const r of readers) r.close(); readers = []; }
 
 // ---------------------------------------------------------------- photos the visitor chose
 const files = new Map();          // "path" the page knows -> File
@@ -157,6 +168,9 @@ async function guard(s, work) {
 async function read(s) {
   Object.assign(s, { phase: 'reading', done: 0, total: s.photos.length });
   const queue = [...s.photos];
+  if (queue.some((p) => !cuts.has(p.key))) openReaders();
+  // an engine's memory never shrinks: one grown big on other photos starts afresh (what it held comes back when needed)
+  if (main && (await main.call('mem').catch(() => 0)) > 700 * MB) main.restart();
   const one = async (eng, ph) => {
     let c = cuts.get(ph.key);
     if (!c) {
@@ -166,20 +180,22 @@ async function read(s) {
       try {
         const info = await eng.run(['read', path, out]);
         const mrw = await eng.call('get', { path: out }), jpg = await eng.call('get', { path: out + '.jpg' });
-        c = { mrw, info, thumb: URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' })) }; cuts.set(ph.key, c);
+        c = { mrw: new Blob([mrw]), info, thumb: URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' })) }; cuts.set(ph.key, c);
       } finally { eng.call('unmount', { dir }).catch(() => {}); eng.call('rm', { paths: [out, out + '.jpg'] }).catch(() => {}); }
     }
     const d = c.info;
     Object.assign(ph, { ok: true, clipped: d.clipped, level: d.level, r: d.r, thumb: c.thumb });
     if (!Object.keys(s.meta).length) for (const k of ['model', 'lens', 'iso', 'shutter', 'aperture', 'focal', 'date']) s.meta[k] = d[k];
   };
-  await Promise.all(readers.map(async (eng) => {
-    while (queue.length && !s._stop) {
-      const ph = queue.shift();
-      try { await one(eng, ph); } catch (e) { if (s._stop) break; ph.ok = false; ph.why = e.message; if (!(e instanceof Bad)) eng.restart(); }
-      s.done++;
-    }
-  }));
+  try {
+    await Promise.all((readers.length ? readers : [null]).map(async (eng) => {
+      while (queue.length && !s._stop) {
+        const ph = queue.shift();
+        try { await one(eng, ph); } catch (e) { if (s._stop) break; ph.ok = false; ph.why = e.message; if (!(e instanceof Bad)) eng.restart(); }
+        s.done++;
+      }
+    }));
+  } finally { closeReaders(); }   // their memory back before the line-up
   if (s._stop) throw new Stopped();
   if (!s.photos.some((p) => p.ok)) {
     const why = s.photos[0].why;
@@ -187,23 +203,24 @@ async function read(s) {
   }
 }
 
-// the main engine keeps its own copy of the cuts and stacks it works on
+// the main engine is lent the cuts it works on (read-only, from the page's Blobs)
 async function give(keys) {
-  const need = keys.filter((k) => !main.has.has(k));
-  for (const k of need) { const c = cuts.get(k); await main.call('put', { path: `/cuts/${k}.mrw`, data: c.mrw.slice().buffer }); main.has.add(k); }
+  if (keys.every((k) => main.has.has(k))) return;
+  for (const k of keys) main.has.add(k);
+  await main.call('cuts', { blobs: [...main.has].filter((k) => cuts.has(k)).map((k) => ({ name: `${k}.mrw`, data: cuts.get(k).mrw })) });
 }
 const tick = (s) => (d) => { if (!s._stop) Object.assign(s, { text: d.step, done: d.done, total: d.total }); };
 
 async function align(s) {
-  const good = s.photos.filter((p) => p.ok), z = sizes(s);
-  if (lineUpNeeds(z) > BUDGET) {
-    const most = Math.max(2, Math.floor((BUDGET - 128 * MB) / (4.5 * z.bytes / z.n)));
-    throw new Bad(`With a moon this big in the frame, that's more photos than this browser can hold at once. Try again with about ${most} of them.`);
+  const good = s.photos.filter((p) => p.ok), z = sizes(s), T = lineUpThreads(z);
+  if (!T) {
+    const most = Math.max(2, Math.floor((BUDGET - 128 * MB - 24 * z.one) / (4 * z.one)));
+    throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them.`);
   }
   Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' });
   await main.ready; await give(good.map((p) => p.key));
   await main.call('put', { path: `/sets/${s.id}/list.txt`, data: new TextEncoder().encode(good.map((p) => `/cuts/${p.key}.mrw\n`).join('')).buffer });
-  const out = await main.run(['align', `/sets/${s.id}`], tick(s));
+  const out = await main.run(['align', `/sets/${s.id}`, `--threads=${T}`], tick(s));
   const best = Math.max(...out.frames.map((f) => f.q), 0) || 1;
   good.forEach((p, i) => { const f = out.frames[i]; Object.assign(p, { ok: !!f.ok, why: f.why, q: Math.round(f.q / best * 1000) / 1000, turn: f.turn, shimmer: f.shimmer }); });
   s.order = good.map((p) => p.key); s.best = good[out.ref].key;
@@ -216,11 +233,11 @@ async function stack(s) {
   // the biggest Size up to the one chosen that fits in the browser's memory
   const z = sizes(s), want = o.scale, fits = [want, 1.5, 1].filter((x) => x <= want).find((x) => stackNeeds(z, x) <= BUDGET);
   if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge.');
-  if (fits !== want) { o.scale = fits; s.note = `Stacked at ${fits}x: ${want}x would need more memory than this browser allows.`; }
+  if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}.`; }
   const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
   if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
   await setReady(s, false);
-  const out = await main.run(['stack', `/sets/${s.id}`, `scale=${o.scale}`, `keep=${o.keep}`, `local=${o.local ? 1 : 0}`, `reject=${o.reject ? 1 : 0}`, `out=stack_${rev}.msk`, ...(skip ? [`skip=${skip}`] : [])], tick(s));
+  const out = await main.run(['stack', `/sets/${s.id}`, `scale=${o.scale}`, `keep=${o.keep}`, `local=${o.local ? 1 : 0}`, `reject=${o.reject ? 1 : 0}`, `out=stack_${rev}.msk`, ...(skip ? [`skip=${skip}`] : []), `--threads=${Math.min(8, MAXT)}`], tick(s));
   delete out.ok;
   s._msk = await main.call('get', { path: `/sets/${s.id}/stack_${rev}.msk` });
   main.call('rm', { paths: [`/sets/${s.id}/stack_${s.rev}.msk`] }).catch(() => {});
@@ -255,7 +272,7 @@ function stop(id) {
   const s = get(id);
   if (!['ready', 'failed', 'stopped'].includes(s.phase)) {
     s._stop = true;
-    if (s.phase === 'reading') readers.forEach((r) => r.restart()); else main.restart();
+    if (s.phase === 'reading') closeReaders(); else main.restart();
   }
   return { ok: true };
 }

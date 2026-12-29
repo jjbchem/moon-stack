@@ -37,6 +37,8 @@ const ops = {
     return last || { ok: 0, dead: true, error: 'The engine stopped unexpectedly (the browser may be short of memory).' };
   },
   mem: () => (mod.HEAP8 ? mod.HEAP8.buffer.byteLength : 0),
+  // the cut photos, lent read-only at /cuts/<key>.mrw (kept in the page as Blobs, so they take no room in the engine)
+  cuts: ({ blobs }) => { try { mod.FS.unmount('/cuts'); } catch (e) { /* not yet */ } try { mod.FS.mkdir('/cuts'); } catch (e) { /* there */ } mod.FS.mount(mod.WORKERFS, { blobs }, '/cuts'); return {}; },
   // a photo the user chose, lent read-only at /in/<n>/<name>
   mount: ({ file }) => { const dir = `/in/${++mounts}`; mod.FS.mkdir(dir); mod.FS.mount(mod.WORKERFS, { files: [file] }, dir); return { path: `${dir}/${file.name}`, dir }; },
   unmount: ({ dir }) => { try { mod.FS.unmount(dir); mod.FS.rmdir(dir); } catch (e) { /* gone */ } return {}; },
