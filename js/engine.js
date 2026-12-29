@@ -1,0 +1,338 @@
+// Moon Stack on the web: what app/stacker.py does on the computer, done here in the browser. The page (Pluton's own
+// stacker.js) asks for /api/stack/... as it does in Pluton; these answers come from the engine running as WebAssembly in
+// workers (js/worker.js). Photos are read from the visitor's own disk and nothing is sent anywhere.
+const GAP = 45 * 60 * 1000, MOST = 500;
+const RAW = /\.(cr3|cr2|crw|dng|nef|nrw|arw|orf|rw2|pef|srw|3fr|iiq)$/i;
+const KINDS = { tif: '.tif', dng: '.dng', plain: '_plain.tif', rawdng: '_untouched.dng', jpg: '.jpg' };
+const PARAMS = new Set(['detail', 'fine', 'medium', 'large', 'noise', 'exposure', 'contrast', 'highlights', 'shadows', 'color', 'colorSmooth',
+  'warmth', 'tint', 'even', 'glow', 'rotate', 'mirror', 'space', 'sky', 'single', 'plain', 'glowSize', 'glowHue', 'glowTint', 'glowRings', 'glowStreak',
+  'hueShift', 'shadowHue', 'shadowTint', 'highHue', 'highTint', 'stars', 'starSeed', 'ringColor', 'streakAngle', 'starBright', 'starColor', 'edgeGlow',
+  'edgeReach', 'edgeHue', 'edgeTint', 'rotateFine', 'orange', 'blue', 'darkSide', 'darkTint', 'darkTurn']);
+const SHAPE = ['rotate', 'rotateFine', 'mirror', 'space'];
+const MAP_URL = 'moonmap/lroc_color_poles_4k.tif', MAP_PATH = '/map/lroc_color_poles_4k.tif';
+const SETTINGS = 'moonstack.settings';
+
+class Stopped extends Error {}
+class Bad extends Error {}
+
+// ---------------------------------------------------------------- engine workers
+// threads=0 in the address runs it the way browsers without shared memory do
+const threads = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && !/[?&]threads=0\b/.test(location.search);
+class Engine {
+  constructor(flavour) { this.flavour = flavour; this.n = 0; this.wait = new Map(); this.start(); }
+  start() {
+    this.w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    this.w.onmessage = (e) => {
+      const { id, step, result, error } = e.data, p = this.wait.get(id);
+      if (!p) return;
+      if (step) { if (p.tick) p.tick(step); return; }
+      this.wait.delete(id);
+      if (error) p.no(new Bad(error)); else p.ok(result);
+    };
+    this.w.onerror = (e) => { e.preventDefault(); this.fail(new Bad('The engine stopped (the browser may be short of memory).')); };
+    this.has = new Set();
+    this.ready = this.call('boot', { flavour: this.flavour });
+  }
+  fail(err) { for (const p of this.wait.values()) p.no(err); this.wait.clear(); }
+  call(op, msg = {}, tick = null, transfer = []) {
+    const id = ++this.n;
+    return new Promise((ok, no) => { this.wait.set(id, { ok, no, tick }); this.w.postMessage({ id, op, ...msg }, transfer); });
+  }
+  async run(args, tick) {
+    await this.ready;
+    const out = await this.call('run', { args: args.map(String) }, tick);
+    if (!out.ok) throw new Bad(out.error || 'The stacking engine failed.');
+    return out;
+  }
+  restart(why) { this.w.terminate(); this.fail(why || new Stopped()); this.start(); }
+}
+const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 8;
+let main = null, readers = [];
+function engines() {
+  if (!main) {
+    main = new Engine(threads ? 'mt' : 'st');
+    const n = memory <= 4 ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
+    readers = Array.from({ length: n }, () => new Engine('st'));
+  }
+  return main;
+}
+
+// ---------------------------------------------------------------- photos the visitor chose
+const files = new Map();          // "path" the page knows -> File
+let nextFile = 0;
+function remember(list) {
+  const rows = [];
+  for (const f of list) {
+    if (!RAW.test(f.name) || f.name.startsWith('.')) continue;
+    const path = `f${++nextFile}/${f.webkitRelativePath || f.name}`;
+    files.set(path, f); rows.push([f.lastModified, path]);
+  }
+  if (!rows.length) throw new Bad('Those aren\'t raw photos Moon Stack can read (CR3, CR2, DNG, NEF, ARW...).');
+  rows.sort((a, b) => a[0] - b[0]);
+  const groups = [[rows[0]]];
+  for (const r of rows.slice(1)) { if (r[0] - groups.at(-1).at(-1)[0] > GAP) groups.push([]); groups.at(-1).push(r); }
+  const pad = (n) => String(n).padStart(2, '0'), stamp = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  return { n: rows.length, groups: groups.reverse().map((g) => ({ n: g.length, from: stamp(g[0][0]), to: stamp(g.at(-1)[0]), paths: g.map((x) => x[1]) })) };
+}
+// the browser's own file window; must open straight from the click
+function chooser(what) {
+  return new Promise((ok, no) => {
+    const i = document.createElement('input'); i.type = 'file'; i.multiple = true;
+    if (what === 'folder') i.webkitdirectory = true; else i.accept = '.cr3,.cr2,.crw,.dng,.nef,.nrw,.arw,.orf,.rw2,.pef,.srw,.3fr,.iiq';
+    i.onchange = () => { try { ok(i.files.length ? remember(i.files) : {}); } catch (e) { no(e); } };
+    i.oncancel = () => ok({});
+    i.click();
+  });
+}
+// photos or folders dropped on the page
+async function dropped(dt) {
+  const out = [], walk = async (entry) => {
+    if (!entry) return;
+    if (entry.isFile) out.push(await new Promise((ok, no) => entry.file(ok, no)));
+    else if (entry.isDirectory) {
+      const rd = entry.createReader();
+      for (;;) { const batch = await new Promise((ok, no) => rd.readEntries(ok, no)); if (!batch.length) break; for (const e of batch) await walk(e); if (out.length > 5000) break; }
+    }
+  };
+  const entries = [...dt.items].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) for (const e of entries) await walk(e); else out.push(...dt.files);
+  return remember(out);
+}
+
+const hex = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+
+// ---------------------------------------------------------------- a set of photos (as in stacker.py)
+const sets = new Map(), cuts = new Map(), saves = new Map();   // cuts: photo key -> {mrw, thumb, info}
+const pub = (s) => { const o = {}; for (const [k, v] of Object.entries(s)) if (!k.startsWith('_')) o[k] = v; o.photos = s.photos.map(({ path, ...p }) => p); return JSON.parse(JSON.stringify(o)); };
+function get(id) { const s = sets.get(id); if (!s) throw new Bad('Those photos aren\'t loaded any more; choose them again.'); return s; }
+
+async function openSet(paths) {
+  engines();
+  if (!paths || !paths.length) throw new Bad('Choose some photos first.');
+  if (paths.length > MOST) throw new Bad(`That's ${paths.length} photos; ${MOST} at a time is the most. Choose just the moon ones.`);
+  const photos = [];
+  for (const path of paths) {
+    const f = files.get(path); if (!f) throw new Bad('Choose the photos again.');
+    photos.push({ name: f.name, path, key: await hex(`${f.name}|${f.size}|${f.lastModified}`), ok: null, why: '' });
+  }
+  const id = await hex(photos.map((p) => p.key).sort().join('|'));
+  const old = sets.get(id);
+  if (old && !['failed', 'stopped'].includes(old.phase)) return pub(old);
+  const s = { id, phase: 'reading', text: '', done: 0, total: photos.length, photos, error: '', rev: 0, stats: null,
+    opts: { scale: 2, keep: 0, local: true, reject: true, skip: [] }, folder: '', saveTo: '', meta: {}, _stop: false };
+  sets.set(id, s);
+  guard(s, async () => { await read(s); await align(s); await stack(s); });
+  return pub(s);
+}
+
+async function guard(s, work) {
+  try { await work(); Object.assign(s, { phase: 'ready', text: '' }); }
+  catch (e) {
+    if (e instanceof Stopped || s._stop) Object.assign(s, { phase: s.rev ? 'ready' : 'stopped', text: '' });
+    else Object.assign(s, { phase: s.rev ? 'ready' : 'failed', text: '', error: e instanceof Bad ? e.message : `Something broke: ${e.message || e}` });
+  }
+  s._stop = false;
+}
+
+async function read(s) {
+  Object.assign(s, { phase: 'reading', done: 0, total: s.photos.length });
+  const queue = [...s.photos];
+  const one = async (eng, ph) => {
+    let c = cuts.get(ph.key);
+    if (!c) {
+      await eng.ready;
+      const { path, dir } = await eng.call('mount', { file: files.get(ph.path) });
+      const out = `/work/${ph.key}.mrw`;
+      try {
+        const info = await eng.run(['read', path, out]);
+        const mrw = await eng.call('get', { path: out }), jpg = await eng.call('get', { path: out + '.jpg' });
+        c = { mrw, info, thumb: URL.createObjectURL(new Blob([jpg], { type: 'image/jpeg' })) }; cuts.set(ph.key, c);
+      } finally { eng.call('unmount', { dir }).catch(() => {}); eng.call('rm', { paths: [out, out + '.jpg'] }).catch(() => {}); }
+    }
+    const d = c.info;
+    Object.assign(ph, { ok: true, clipped: d.clipped, level: d.level, r: d.r, thumb: c.thumb });
+    if (!Object.keys(s.meta).length) for (const k of ['model', 'lens', 'iso', 'shutter', 'aperture', 'focal', 'date']) s.meta[k] = d[k];
+  };
+  await Promise.all(readers.map(async (eng) => {
+    while (queue.length && !s._stop) {
+      const ph = queue.shift();
+      try { await one(eng, ph); } catch (e) { if (s._stop) break; ph.ok = false; ph.why = e.message; if (!(e instanceof Bad)) eng.restart(); }
+      s.done++;
+    }
+  }));
+  if (s._stop) throw new Stopped();
+  if (!s.photos.some((p) => p.ok)) {
+    const why = s.photos[0].why;
+    throw new Bad(s.photos.length > 1 ? `None of the ${s.photos.length} photos can be used. ${why}` : why);
+  }
+}
+
+// the main engine keeps its own copy of the cuts and stacks it works on
+async function give(keys) {
+  const need = keys.filter((k) => !main.has.has(k));
+  for (const k of need) { const c = cuts.get(k); await main.call('put', { path: `/cuts/${k}.mrw`, data: c.mrw.slice().buffer }); main.has.add(k); }
+}
+const tick = (s) => (d) => { if (!s._stop) Object.assign(s, { text: d.step, done: d.done, total: d.total }); };
+
+async function align(s) {
+  const good = s.photos.filter((p) => p.ok);
+  Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' });
+  await main.ready; await give(good.map((p) => p.key));
+  await main.call('put', { path: `/sets/${s.id}/list.txt`, data: new TextEncoder().encode(good.map((p) => `/cuts/${p.key}.mrw\n`).join('')).buffer });
+  const out = await main.run(['align', `/sets/${s.id}`], tick(s));
+  const best = Math.max(...out.frames.map((f) => f.q), 0) || 1;
+  good.forEach((p, i) => { const f = out.frames[i]; Object.assign(p, { ok: !!f.ok, why: f.why, q: Math.round(f.q / best * 1000) / 1000, turn: f.turn, shimmer: f.shimmer }); });
+  s.order = good.map((p) => p.key); s.best = good[out.ref].key;
+  s._align = await main.call('get', { path: `/sets/${s.id}/align.mal` });
+}
+
+async function stack(s) {
+  const o = s.opts, rev = s.rev + 1;
+  Object.assign(s, { phase: 'stacking', done: 0, total: 0, text: '' });
+  const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
+  if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
+  await setReady(s, false);
+  const out = await main.run(['stack', `/sets/${s.id}`, `scale=${o.scale}`, `keep=${o.keep}`, `local=${o.local ? 1 : 0}`, `reject=${o.reject ? 1 : 0}`, `out=stack_${rev}.msk`, ...(skip ? [`skip=${skip}`] : [])], tick(s));
+  delete out.ok;
+  s._msk = await main.call('get', { path: `/sets/${s.id}/stack_${rev}.msk` });
+  main.call('rm', { paths: [`/sets/${s.id}/stack_${s.rev}.msk`] }).catch(() => {});
+  Object.assign(s, { rev, stats: out });
+}
+
+// after a restart (Stop, or the browser took the engine away) the main engine gets back what it needs
+async function setReady(s, withStack = true) {
+  await main.ready;
+  const dir = `/sets/${s.id}`;
+  if (!(await main.call('has', { path: `${dir}/list.txt` }))) {
+    const good = s.order || s.photos.filter((p) => p.ok).map((p) => p.key);
+    await give(good);
+    await main.call('put', { path: `${dir}/list.txt`, data: new TextEncoder().encode(good.map((k) => `/cuts/${k}.mrw\n`).join('')).buffer });
+    if (s._align) await main.call('put', { path: `${dir}/align.mal`, data: s._align.slice().buffer });
+  }
+  if (withStack && s.rev && !(await main.call('has', { path: `${dir}/stack_${s.rev}.msk` }))) await main.call('put', { path: `${dir}/stack_${s.rev}.msk`, data: s._msk.slice().buffer });
+  return `${dir}/stack_${s.rev}.msk`;
+}
+
+function again(id, b) {
+  const s = get(id);
+  if (s.phase !== 'ready') throw new Bad('It\'s still working on these photos.');
+  const keys = new Set(s.photos.map((p) => p.key));
+  s.opts = { scale: Math.min(3, Math.max(1, Number(b.scale) || 2)), keep: Math.min(1, Math.max(0, Number(b.keep) || 0)), local: b.local !== false, reject: b.reject !== false, skip: (b.skip || []).filter((k) => keys.has(k)) };
+  Object.assign(s, { phase: 'stacking', done: 0, total: 0, error: '', _stop: false });
+  guard(s, () => stack(s));
+  return pub(s);
+}
+
+function stop(id) {
+  const s = get(id);
+  if (!['ready', 'failed', 'stopped'].includes(s.phase)) {
+    s._stop = true;
+    if (s.phase === 'reading') readers.forEach((r) => r.restart()); else main.restart();
+  }
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- pictures
+const paramString = (p, only) => Object.entries(p || {}).filter(([k, v]) => PARAMS.has(k) && v != null && (!only || only.includes(k))).map(([k, v]) => `${k}=${Number(v).toPrecision(6).replace(/\.?0+$/, '')}`).join(';');
+let mapIn = null;   // NASA's moon map, fetched from this site the first time the dark side is used
+async function mapArg(p) {
+  if (!(Number(p.darkSide) > 0) || p.plain) return [];
+  if (!mapIn || mapIn.eng !== main.w) {
+    const w = main.w;
+    mapIn = { eng: w, ready: (async () => {
+      const r = await fetch(MAP_URL); if (!r.ok) throw new Bad('Couldn\'t fetch NASA\'s moon map for the dark side.');
+      await main.call('put', { path: MAP_PATH, data: await r.arrayBuffer() });
+    })() };
+  }
+  try { await mapIn.ready; } catch (e) { mapIn = null; throw e; }
+  return [`moonmap=${MAP_PATH}`];
+}
+
+// renders one at a time, the big previews before the little look pictures
+const jobs = []; let painting = false;
+function queue(big, fn) { return new Promise((ok, no) => { jobs.push({ big, fn, ok, no }); jobs.sort((a, b) => b.big - a.big); pump(); }); }
+async function pump() {
+  if (painting) return; painting = true;
+  while (jobs.length) { const j = jobs.shift(); try { j.ok(await j.fn()); } catch (e) { j.no(e); } }
+  painting = false;
+}
+let nr = 0;
+async function render({ id, params, size, crop }) {
+  const s = get(id); if (!s.rev) throw new Bad('Those photos aren\'t stacked yet.');
+  size = Math.max(64, Math.min(4096, Math.round(size || 1400)));
+  const bytes = await queue(size > 300, async () => {
+    const msk = await setReady(s), out = `/work/r${++nr}.jpg`;
+    const args = ['render', msk, out, paramString(params), 'quality=92', `size=${size}`, ...(await mapArg(params || {}))];
+    if (crop) args.push('crop=' + crop.map((v) => Math.min(1, Math.max(0, Number(v))).toFixed(5)).join(','));
+    await main.run(args);
+    const b = await main.call('get', { path: out }); main.call('rm', { paths: [out] }).catch(() => {}); return b;
+  });
+  return URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+}
+
+function save({ id, params, kinds, name }) {
+  const s = get(id); if (!s.rev) throw new Bad('Those photos aren\'t stacked yet.');
+  kinds = Object.keys(KINDS).filter((k) => (kinds || []).includes(k));
+  if (!kinds.length) throw new Bad('Choose at least one kind of file.');
+  const stem = String(name || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\.(tiff?|dng|jpe?g)$/i, '').trim().replace(/^[ .]+|[ .]+$/g, '');
+  if (!stem) throw new Bad('Give the picture a name.');
+  params = Object.fromEntries(Object.entries(params || {}).filter(([k]) => k !== 'single' && k !== 'plain'));
+  const jid = Math.random().toString(16).slice(2, 14), job = { id: jid, total: kinds.length, done: 0, failed: [], files: [], running: true, folder: 'Downloads', current: stem + KINDS[kinds[0]], started: Date.now() };
+  saves.set(jid, job);
+  (async () => {
+    for (const k of kinds) {
+      const file = stem + KINDS[k]; job.current = file;
+      try {
+        const bytes = await queue(true, async () => {
+          const msk = await setReady(s), ext = KINDS[k].split('.').pop(), out = `/work/save.${ext}`;
+          const p = ['plain', 'rawdng'].includes(k) ? paramString(params, SHAPE) + ';plain=1' : paramString(params);
+          await main.run(['render', msk, out, p, 'quality=97', ...(await mapArg(['plain', 'rawdng'].includes(k) ? {} : params))]);
+          const b = await main.call('get', { path: out }); main.call('rm', { paths: [out] }).catch(() => {}); return b;
+        });
+        const type = { tif: 'image/tiff', dng: 'image/x-adobe-dng', jpg: 'image/jpeg' }[KINDS[k].split('.').pop()];
+        const url = URL.createObjectURL(new Blob([bytes], { type })), a = document.createElement('a');
+        a.href = url; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
+        job.files.push(file);
+      } catch (e) { job.failed.push(`${file}: ${e.message}`); }
+      job.done++;
+    }
+    Object.assign(job, { running: false, current: '', secs: Math.round((Date.now() - job.started) / 100) / 10 });
+  })();
+  return { ...job };
+}
+
+// ---------------------------------------------------------------- the calls the page makes
+let looks = null, bootErr = '';
+async function tool() {
+  try {
+    const m = engines();
+    await m.ready;
+    if (!looks) looks = (await m.run(['looks'])).looks;
+    return { ready: true, looks, build: {}, threads };
+  } catch (e) { bootErr = e.message; throw new Bad(`Moon Stack couldn't start in this browser: ${e.message}`); }
+}
+export function settings() { try { return JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch (e) { return {}; } }
+function route(method, url, body) {
+  const m = url.match(/^\/api\/stack\/set\/([0-9a-f]{24})(\/again|\/stop)?$/);
+  if (method === 'GET' && url === '/api/stack/tool') return tool();
+  if (method === 'POST' && url === '/api/stack/pick') return chooser(body.what);
+  if (method === 'POST' && url === '/api/stack/open') return openSet(body.paths);
+  if (m && method === 'GET' && !m[2]) return pub(get(m[1]));
+  if (m && m[2] === '/again') return again(m[1], body);
+  if (m && m[2] === '/stop') return stop(m[1]);
+  if (method === 'POST' && url === '/api/stack/save') return save(body);
+  const j = url.match(/^\/api\/stack\/save\/(\w+)$/);
+  if (j) { const job = saves.get(j[1]); if (!job) throw new Bad('No such save.'); return { ...job, files: [...job.files], failed: [...job.failed] }; }
+  if (method === 'POST' && url === '/api/settings') { const v = { ...settings(), ...body }; try { localStorage.setItem(SETTINGS, JSON.stringify(v)); } catch (e) { throw new Bad('This browser won\'t keep settings (private window?).'); } return v; }
+  throw new Bad('Not in the web version.');
+}
+// Pluton's api.get / api.post, answered here. A pick has to open its window inside the click, so nothing waits first.
+const call = (method, url, body) => { try { return Promise.resolve(route(method, url, body || {})); } catch (e) { return Promise.reject(e); } };
+export const api = {
+  web: true,
+  threads,
+  get: (url) => call('GET', url),
+  post: (url, body) => call('POST', url, body),
+  render: (body) => render(body),
+  drop: (dt) => dropped(dt),
+};
