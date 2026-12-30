@@ -1,7 +1,10 @@
-# Moon Stack
+# Pluton Lunar Stacker
 
 Stack hundreds of handheld raw photos of the moon into one sharp moon, then develop it with looks, sliders and creative
 effects, all in your browser. Your photos are read from your own disk by the page and never uploaded anywhere.
+
+Use it at https://jjbchem.github.io/moon-stack/, or download the app for Windows or Mac from
+[Releases](https://github.com/jjbchem/moon-stack/releases/latest): the same page with no browser memory limit.
 
 **How it works.** The stacking engine is C++ compiled to WebAssembly. It cuts the moon out of each raw (decoded with
 LibRaw), lines the photos up (including the small bends hot air makes), merges the raw sensor samples onto a finer grid,
@@ -24,6 +27,6 @@ a browser tab may use.
 
 ## Licences
 
-- Moon Stack's own code is shown here so you can see exactly what runs; no licence to reuse it is given.
+- Pluton Lunar Stacker's own code is shown here so you can see exactly what runs; no licence to reuse it is given.
 - [LibRaw](https://www.libraw.org/) 0.22.3, unmodified, under the CDDL 1.0 (or LGPL 2.1). Source: https://www.libraw.org/download
 - NASA LRO colour map: public domain (NASA Scientific Visualization Studio).
