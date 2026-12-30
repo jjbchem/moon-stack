@@ -120,14 +120,17 @@ const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
 // Safari closes a page it thinks uses too much memory and reloads it, with no warning to the page. So before each big
 // step the page notes what it's doing (sessionStorage lasts through that reload); finding the note on load means the
 // browser closed it, and the page then keeps to well under what that step needed (localStorage moonstack.budget, MB).
-const BUSY = 'moonstack.busy', LEARNED = 'moonstack.budget';
+const BUSY = 'moonstack.busy', LEARNED = 'moonstack.budget', LEFT = 'moonstack.left';
 const store = (k, v, where = localStorage) => { try { if (v == null) where.removeItem(k); else where.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) { /* private window */ } };
 const recall = (k, where = localStorage) => { try { return JSON.parse(where.getItem(k)); } catch (e) { return null; } };
 const STARTING = NATIVE ? Infinity : (appleTouch ? 900 : safari ? 1500 : memory <= 4 ? 1500 : 2800) * MB;   // the app has no such limit
 let notice = '';
 {
-  const was = recall(BUSY, sessionStorage); store(BUSY, null, sessionStorage);
-  if (was && was.mb && !NATIVE) {
+  // pagehide marks a reload or leaving on purpose (a browser closing the page for memory gives it no such chance)
+  const was = recall(BUSY, sessionStorage), left = recall(LEFT, sessionStorage); store(BUSY, null, sessionStorage); store(LEFT, null, sessionStorage);
+  addEventListener('pagehide', () => store(LEFT, 1, sessionStorage));
+  addEventListener('pageshow', (e) => { if (e.persisted) store(LEFT, null, sessionStorage); });   // came back to it
+  if (was && was.mb && !left && !NATIVE) {
     const mb = Math.max(500, Math.round(Math.min(was.mb, recall(LEARNED) || 1e9, STARTING / MB) * 0.6));
     store(LEARNED, mb);
     notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Pluton Lunar Stacker keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size. The Pluton Lunar Stacker app (Get the app, top right) has no such limit.`;
@@ -154,8 +157,16 @@ function engines() {
 }
 function openReaders() {
   if (readers.length) return;
-  const n = NATIVE ? Math.max(2, Math.min(4, Math.floor(cores / 2)))   /* a browser opens 6 connections to one address at most: 2 stay free */ : memory <= 4 || appleTouch || safari || recall(LEARNED) ? 1 : Math.max(1, Math.min(3, Math.floor(cores / 4)));
-  readers = Array.from({ length: n }, () => new Engine('st'));
+  readers = Array.from({ length: readerCount() }, () => new Engine('st'));
+}
+// Each reader reads one raw at a time on one core, and needs about 450 MB for a big raw (61 MP): as many as the cores
+// and the memory allow, leaving 1 GB for the rest. ?readers=N in the address to try another number.
+function readerCount() {
+  const asked = Number(new URLSearchParams(location.search).get('readers'));
+  if (asked >= 1) return Math.min(8, asked);
+  if (NATIVE) return Math.max(2, Math.min(4, Math.floor(cores / 2)));   // a browser opens 6 connections to one address at most: 2 stay free
+  if (appleTouch || safari) return 1;   // Safari closes pages for memory long before the 4 GB limit
+  return Math.max(1, Math.min(4, Math.floor(cores / 2), Math.floor((BUDGET / MB - 1000) / 450)));
 }
 function closeReaders() { for (const r of readers) r.close(); readers = []; }
 
@@ -426,7 +437,10 @@ function save({ id, params, kinds, name }) {
 
 // ---------------------------------------------------------------- the calls the page makes
 let looks = null, bootErr = '';
+// the engine is built with WebAssembly SIMD (Chrome 91, Firefox 89, Safari 16.4 and later): a tiny SIMD module tells
+const simd = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch (e) { return false; } })();
 async function tool() {
+  if (!NATIVE && !simd) throw new Bad('This browser is too old for Pluton Lunar Stacker. Update it (Safari 16.4 or newer), or use Chrome, Edge or Firefox, or get the app (top right).');
   try {
     const m = engines();
     await m.ready;
