@@ -23,3 +23,4 @@ main.view { margin: 0 auto; }
 .mw-update b { font-weight: 600; } .mw-update .btn { text-decoration: none; }
 .mw-app ul { margin: 4px 0 0; padding-left: 22px; }
 .mw-guide-link { margin-top: 12px; }
+.mw-ver { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--muted); font-size: 12px; white-space: nowrap; }

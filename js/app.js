@@ -39,6 +39,7 @@ async function latest() {
 if (NATIVE) {
   $('mw-sub').textContent = 'Many raws of the moon in, one sharp moon out. Running right on this computer: your photos never leave it.';
   $('mw-get').textContent = 'App & updates';
+  document.querySelector('.mw-head h1').after(el('span', 'mw-ver', `version ${NATIVE.version}`));
   $('mw-mode').textContent = `Pluton Lunar Stacker app ${NATIVE.version}, using all ${NATIVE.cores} cores.`;
   latest().then((j) => {
     if (!j) { $('mw-latest').textContent = `You have version ${NATIVE.version}. (Couldn't check for a newer one: no internet?)`; return; }
