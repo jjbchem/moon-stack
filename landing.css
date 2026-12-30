@@ -1,0 +1,22 @@
+/* The download page (moonweb/landing): built on stacker.css, which build.py makes from Pluton's stylesheet. */
+body { margin: 0; }
+.ld-head { display: flex; align-items: center; gap: 12px; max-width: 980px; margin: 0 auto; padding: 22px 24px 6px; }
+.ld-head h1 { margin: 0; font-family: var(--display); font-size: 24px; font-weight: 600; letter-spacing: .02em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ld { max-width: 980px; margin: 0 auto; padding: 0 24px; line-height: 1.6; color: var(--ink); }
+.ld-hero { padding: 28px 0 10px; }
+.ld-hero h2 { font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.15; margin: 0 0 12px; }
+.ld-hero p { max-width: 720px; color: var(--soft, var(--muted)); font-size: 16px; }
+.ld .mw-dl { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 8px; } .ld .mw-dl a { text-decoration: none; }
+.ld .mw-dl .btn { height: 44px; padding: 0 22px; font-size: 15px; }
+.mw-small { color: var(--muted); font-size: 13px; } .mw-small a { color: var(--muted); }
+.ld-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 26px 0; }
+.ld-grid .card { padding: 16px 18px; }
+.ld-grid h3 { margin: 0 0 6px; font-size: 15px; } .ld-grid p { margin: 0; color: var(--muted); font-size: 14px; }
+.ld-sec { margin: 34px 0; }
+.ld-sec h2 { font-family: var(--display); font-size: 24px; margin: 0 0 10px; }
+.ld-sec h3 { margin: 20px 0 6px; font-size: 16px; }
+.ld-sec ol, .ld-sec ul { padding-left: 22px; } .ld-sec li { margin: 5px 0; }
+.ld-sec .btn.sm { margin-top: 8px; }
+.mw-foot { max-width: 980px; margin: 0 auto; padding: 10px 24px 40px; color: var(--faint); font-size: 12px; line-height: 1.6; }
+.mw-foot a { color: var(--muted); }
+.ld-phone { border: 1px solid var(--line, #2a2535); border-radius: 10px; padding: 10px 14px; font-size: 14px; }

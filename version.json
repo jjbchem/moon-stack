@@ -1,7 +1,7 @@
 {
- "version": "1.1.2",
+ "version": "1.2.0",
  "date": "2026-12-29",
- "notes": "Fix: saving a second time (or a second kind of file) could download nothing. Each saved file now also shows at the bottom of the page to click. After updating from Moon Stack, delete the old Moon Stack.",
+ "notes": "Pluton Lunar Stacker now opens in a window of its own, no web browser needed. Presets you saved before stay in your web browser, so make them again once in the app.",
  "windows": "https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Windows.zip",
  "mac": "https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Mac.zip"
 }

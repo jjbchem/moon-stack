@@ -3,74 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://jjbchem.github.io; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="description" content="Stack hundreds of handheld moon raws into one sharp moon, right in your browser. Your photos never leave your computer.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Pluton Lunar Stacker: stack hundreds of handheld moon raws into one sharp moon, on your own computer. Free for Windows and Mac.">
 <meta name="theme-color" content="#07060b">
 <title>Pluton Lunar Stacker</title>
 <link rel="icon" href="img/moon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="stacker.css">
-<link rel="stylesheet" href="moonweb.css">
-<script src="coi.js"></script>
+<link rel="stylesheet" href="landing.css">
+<script src="landing.js" defer></script>
 </head>
 <body>
-<div class="app">
-  <header class="mw-head">
-    <img src="img/moon.svg" alt="" width="26" height="26">
-    <h1>Pluton Lunar Stacker</h1>
-    <span class="mw-sub" id="mw-sub">Many raws of the moon in, one sharp moon out. It all runs in your browser: your photos never leave your computer.</span>
-    <button class="btn sm mw-get" id="mw-how" type="button">How to shoot</button>
-    <button class="btn sm" id="mw-get" type="button">Get the app</button>
-  </header>
-  <main class="view" id="view"><div class="mw-loading"><span class="spin"></span> Starting the stacking engine…</div><noscript>Pluton Lunar Stacker needs JavaScript.</noscript></main>
-  <footer class="mw-foot">
-    <p>Every pixel comes from your own photos or plain maths on them. The stars under Creative are drawn from a number, not photographed, and say so.
-      The Dark side is filled from NASA's Lunar Reconnaissance Orbiter colour map (public domain, NASA's Scientific Visualization Studio), lined up with your moon, and saved files say so.</p>
-    <p>Raws are decoded with <a href="https://www.libraw.org/" rel="noopener">LibRaw</a> 0.22.3 (LGPL 2.1 / CDDL 1.0). <span id="mw-mode"></span></p>
-  </footer>
-</div>
-<div class="toast" id="toast" role="status"><i></i><span></span></div>
-<dialog class="mw-app" id="mw-app" aria-labelledby="mw-app-h">
-  <form method="dialog" class="mw-x"><button class="btn sm" aria-label="Close">Close</button></form>
-  <h2 id="mw-app-h">The Pluton Lunar Stacker app</h2>
-  <p>The app runs this same page with the engine running right on your computer instead of inside the browser. A browser
-    page only gets a few GB of memory, which a big moon or a lot of photos can run out of. The app can use all of your
-    computer's memory and every core, so big moons, 100+ photos, 2x and 3x all work, and it's faster. Your photos still
-    never leave your computer. It's free.</p>
-  <div class="mw-dl">
-    <a class="btn primary" id="mw-dl-win" href="https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Windows.zip" rel="noopener">Download for Windows</a>
-    <a class="btn primary" id="mw-dl-mac" href="https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Mac.zip" rel="noopener">Download for Mac</a>
-  </div>
-  <p class="mw-small">Windows 10 or 11 (64-bit). macOS 11 or later, Apple silicon or Intel. <span id="mw-latest"></span></p>
+<header class="ld-head">
+  <img src="img/moon.svg" alt="" width="34" height="34">
+  <h1>Pluton Lunar Stacker</h1>
+</header>
+<main class="ld">
+  <section class="ld-hero">
+    <h2>Many raws of the moon in, one sharp moon out.</h2>
+    <p>Shoot a few hundred quick photos of the moon, handheld is fine. Pluton Lunar Stacker lines them all up, keeps the
+      sharpest and merges them into one clean, detailed moon, then lets you develop it with looks and sliders that say
+      what they do. It runs on your own computer: your photos never leave it.</p>
+    <div class="mw-dl">
+      <a class="btn primary" id="mw-dl-win" href="https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Windows.zip" rel="noopener">Download for Windows</a>
+      <a class="btn primary" id="mw-dl-mac" href="https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Mac.zip" rel="noopener">Download for Mac</a>
+    </div>
+    <p class="mw-small">Free. <span id="ld-version"></span> <a href="https://github.com/jjbchem/moon-stack/releases" rel="noopener">All versions</a></p>
+  </section>
+
+  <section class="ld-grid">
+    <div class="card"><h3>Handheld is fine</h3><p>Every photo is lined up, even the small bends hot air makes, and portrait and landscape shots can be mixed.</p></div>
+    <div class="card"><h3>Sharper than one photo</h3><p>It keeps the sharpest shots and merges the raw sensor data onto a finer grid: up to 3x the size.</p></div>
+    <div class="card"><h3>Develop it</h3><p>Looks, sliders and creative effects, each explained in plain words. Saves TIFF, DNG and JPEG.</p></div>
+    <div class="card"><h3>Private and honest</h3><p>Nothing is uploaded and nothing is made up by AI: every pixel comes from your photos or plain maths on them.</p></div>
+  </section>
+
+  <section class="ld-sec" id="install">
+    <h2>Install</h2>
+    <p class="mw-small">Windows 10 or 11 (64-bit). macOS 12 or later, Apple silicon or Intel. <span id="mw-latest"></span></p>
 
   <h3 data-os="windows">Installing on Windows</h3>
   <ol data-os="windows">
     <li>Open your Downloads, right-click <b>PlutonLunarStacker-Windows.zip</b> and choose <b>Extract All</b>, then <b>Extract</b>.</li>
     <li>In the <b>Pluton Lunar Stacker</b> folder that appears, double-click <b>Pluton Lunar Stacker</b> (Pluton Lunar Stacker.exe). You can move the whole folder anywhere first, for example to Documents.</li>
     <li>The first time, Windows may show <i>"Windows protected your PC"</i>, because the app isn't signed with a paid certificate. Click <b>More info</b>, then <b>Run anyway</b>. It only asks once.</li>
-    <li>Pluton Lunar Stacker opens in your web browser, and a small Pluton Lunar Stacker window stays open while it runs. Close that window to quit.</li>
+    <li>Pluton Lunar Stacker opens in a window of its own. Close the window to quit.</li>
   </ol>
   <h3 data-os="mac">Installing on a Mac</h3>
   <ol data-os="mac">
     <li>Open your Downloads and double-click <b>PlutonLunarStacker-Mac.zip</b> if it isn't unzipped already.</li>
     <li>Drag <b>Pluton Lunar Stacker</b> into your <b>Applications</b> folder.</li>
     <li>Open it. The first time, macOS says it can't check Pluton Lunar Stacker for malicious software, because the app isn't notarized by Apple (that needs a paid developer account). Click <b>Done</b>, then open <b>System Settings › Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b> next to Pluton Lunar Stacker and confirm. On macOS 14 or older you can instead right-click Pluton Lunar Stacker, choose <b>Open</b>, then <b>Open</b>. It only asks once.</li>
-    <li>Pluton Lunar Stacker opens in your web browser and shows in the Dock while it runs. Quit it from the Dock (right-click › Quit) or with ⌘Q.</li>
+    <li>Pluton Lunar Stacker opens in a window of its own and shows in the Dock. Close the window or press ⌘Q to quit.</li>
   </ol>
 
   <h3>Updates</h3>
-  <p>Each time you open the app it checks this site for a newer version. When there is one, a note at the top of the page
-    says what's new, with a download button. To update:</p>
+  <p>Each time you open the app it checks for a newer version. When there is one, a note at the top says what's new,
+    with a download button. To update:</p>
   <ol>
-    <li data-os="windows">Windows: quit Pluton Lunar Stacker (close its small window), extract the new download, and put the new <b>Pluton Lunar Stacker</b> folder where the old one was (delete the old folder, or choose <b>Replace</b>).</li>
+    <li data-os="windows">Windows: quit Pluton Lunar Stacker (close its window), extract the new download, and put the new <b>Pluton Lunar Stacker</b> folder where the old one was (delete the old folder, or choose <b>Replace</b>).</li>
     <li data-os="mac">Mac: quit Pluton Lunar Stacker, unzip the new download, and drag the new Pluton Lunar Stacker into Applications, choosing <b>Replace</b>. macOS may ask once more, as in step 3 above.</li>
-    <li>Your presets and settings are kept: your web browser stores them, not the app.</li>
+    <li>Your presets and settings are kept.</li>
     <li>Had the app when it was called <b>Moon Stack</b>? After installing this one, delete the old Moon Stack folder (Windows) or drag the old Moon Stack app to the Bin (Mac).</li>
   </ol>
   <p class="mw-small">Your photos are read from your own disk and handed to the engine on your computer; nothing is uploaded. The app only listens to your own computer (127.0.0.1), not the network.</p>
-</dialog>
-<dialog class="mw-app mw-guide" id="mw-guide" aria-labelledby="mw-guide-h">
-  <form method="dialog" class="mw-x"><button class="btn sm" aria-label="Close">Close</button></form>
-  <h2 id="mw-guide-h">How to shoot the moon for stacking</h2>
+  </section>
+
+  <section class="ld-sec" id="shoot">
+    <h2 id="mw-guide-h">How to shoot the moon for stacking</h2>
   <p>Take lots of quick photos of the moon, then let Pluton Lunar Stacker line them up and merge the sharpest. A
     handheld camera is fine. This takes about 10 minutes outside.</p>
 
@@ -114,12 +113,16 @@
   <h3>5. Stack</h3>
   <ol>
     <li>Copy the photos to your computer and put the moon raws in one folder.</li>
-    <li>Click <b>Choose a folder</b> (or Choose photos) and pick them. It reads them, lines them up and merges the best.</li>
-    <li>Pick a <b>Look</b>, adjust it if you like, and <b>Save</b>.</li>
-    <li>Lots of photos, or a very big moon? The <b>app</b> (Get the app, top right) has no browser memory limit.</li>
+    <li>Open Pluton Lunar Stacker, click <b>Choose a folder</b> (or Choose photos) and pick them. It reads them, lines them up and merges the best.</li>
+    <li>Pick a <b>Look</b>, adjust it if you like, and <b>Save</b>. Your pictures go to your Downloads folder.</li>
   </ol>
   <p class="mw-small">Everything happens on your computer: your photos are never uploaded.</p>
-</dialog>
-<script type="module" src="js/app.js"></script>
+  </section>
+</main>
+<footer class="mw-foot">
+  <p>Raws are decoded with <a href="https://www.libraw.org/" rel="noopener">LibRaw</a> 0.22.3 (LGPL 2.1 / CDDL 1.0). The
+    Dark side uses NASA's Lunar Reconnaissance Orbiter colour map (public domain, NASA's Scientific Visualization Studio).
+    The stars under Creative are drawn from a number, not photographed, and say so.</p>
+</footer>
 </body>
 </html>
