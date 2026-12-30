@@ -12,6 +12,24 @@ const banner = (node) => { node.classList.add('mw-notice'); view.before(node); }
 
 if (notice) banner(el('div', '', notice));
 
+// saved files, to click if the browser didn't download them by itself
+let saved = null;
+addEventListener('moonstack:saved', ({ detail: { file, url } }) => {
+  if (!saved || !saved.isConnected || Date.now() - saved.t > 120000) {
+    saved?.remove();
+    saved = el('div', 'mw-saved'); saved.t = Date.now(); saved.setAttribute('role', 'status');
+    const close = el('button', 'btn sm', 'Close'); close.type = 'button'; close.onclick = () => saved.remove();
+    saved.append(el('div', '', 'Saved. Not in your Downloads? Click to download:'), el('div', 'mw-saved-files'),
+      el('div', 'mw-small', 'If your browser asks to allow downloading several files, choose Allow.'), close);
+    document.body.append(saved);
+    setTimeout(((b) => () => b.remove())(saved), 15 * 60000);
+  }
+  saved.t = Date.now();
+  const box = saved.querySelector('.mw-saved-files');
+  const a = [...box.children].find((x) => x.download === file) || box.appendChild(el('a', 'btn sm primary', file));   // saved again: the newest
+  a.href = url; a.download = file;
+});
+
 // the app panel: this computer's steps, with the other system's a click away
 const dlg = $('mw-app');
 function showSteps(which) { for (const x of dlg.querySelectorAll('[data-os]')) x.hidden = which !== 'all' && x.dataset.os !== which; }

@@ -24,3 +24,6 @@ main.view { margin: 0 auto; }
 .mw-app ul { margin: 4px 0 0; padding-left: 22px; }
 .mw-guide-link { margin-top: 12px; }
 .mw-ver { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.mw-saved { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 28px); padding: 12px 14px; border: 1px solid var(--line2, var(--line)); border-radius: 10px; background: var(--panel2); color: var(--ink); font-size: 13px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.mw-saved-files { display: flex; flex-wrap: wrap; gap: 8px; } .mw-saved-files a { text-decoration: none; }
+.mw-saved > .btn { align-self: flex-end; }

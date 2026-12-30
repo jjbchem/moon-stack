@@ -425,7 +425,10 @@ function save({ id, params, kinds, name }) {
         });
         const type = { tif: 'image/tiff', dng: 'image/x-adobe-dng', jpg: 'image/jpeg' }[KINDS[k].split('.').pop()];
         const url = URL.createObjectURL(new Blob([bytes], { type })), a = document.createElement('a');
-        a.href = url; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000);
+        a.href = url; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 15 * 60000);
+        // Browsers let one download start by itself and block the next ones (it comes after the picture is made, not
+        // straight from the click), so app.js also offers each file as a link to click, which always works.
+        dispatchEvent(new CustomEvent('moonstack:saved', { detail: { file, url } }));
         job.files.push(file);
       } catch (e) { job.failed.push(`${file}: ${e.message}`); }
       job.done++;
