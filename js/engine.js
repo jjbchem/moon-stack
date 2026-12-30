@@ -1,4 +1,4 @@
-// Moon Stack on the web: what app/stacker.py does on the computer, done here in the browser. The page (Pluton's own
+// Pluton Lunar Stacker on the web: what app/stacker.py does on the computer, done here in the browser. The page (Pluton's own
 // stacker.js) asks for /api/stack/... as it does in Pluton; these answers come from the engine running as WebAssembly in
 // workers (js/worker.js). Photos are read from the visitor's own disk and nothing is sent anywhere.
 const GAP = 45 * 60 * 1000, MOST = 500;
@@ -15,7 +15,7 @@ const SETTINGS = 'moonstack.settings';
 class Stopped extends Error {}
 class Bad extends Error {}
 
-// ---------------------------------------------------------------- the Moon Stack app
+// ---------------------------------------------------------------- the Pluton Lunar Stacker app
 // The downloadable app (moonapp/) serves these same files from the computer itself, with /native.json saying so (the
 // website has none). Then each engine is a NativePort instead of a worker: the same jobs, sent to the app, which runs
 // the real engine (pluton_moon) in a folder of its own. No browser memory limit, and every core.
@@ -33,9 +33,9 @@ class NativePort {
   ask(op, q = {}, body = null, signal = this.ctl.signal) {
     const u = new URL(`app/${op}`, location.href); u.searchParams.set('port', this.id); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
     return fetch(u, { method: 'POST', headers: { 'X-Moon-Key': NATIVE.key }, body, signal }).then(async (r) => {
-      if (!r.ok) { let why = `The Moon Stack app said no (${r.status}).`; try { why = (await r.json()).error || why; } catch (e) { /* plain */ } throw new Error(why); }
+      if (!r.ok) { let why = `The Pluton Lunar Stacker app said no (${r.status}).`; try { why = (await r.json()).error || why; } catch (e) { /* plain */ } throw new Error(why); }
       return r;
-    }, (e) => { throw new Error(e.name === 'AbortError' ? 'Stopped.' : 'The Moon Stack app isn\'t running. Open it again, then reload this page.'); });
+    }, (e) => { throw new Error(e.name === 'AbortError' ? 'Stopped.' : 'The Pluton Lunar Stacker app isn\'t running. Open it again, then reload this page.'); });
   }
   postMessage(m) {
     const { id } = m;
@@ -52,7 +52,7 @@ class NativePort {
       const line = (t) => { let d; try { d = JSON.parse(t); } catch (e) { return; } if (d && 'step' in d) this.onmessage && this.onmessage({ data: { id, step: d } }); else if (d && '_exit' in d) exit = d._exit; else last = d; };
       for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let e; while ((e = buf.indexOf('\n')) >= 0) { line(buf.slice(0, e)); buf = buf.slice(e + 1); } }
       if (buf.trim()) line(buf);
-      return last || { ok: 0, error: exit === null ? 'The Moon Stack app stopped.' : `The engine stopped unexpectedly (code ${exit}).` };
+      return last || { ok: 0, error: exit === null ? 'The Pluton Lunar Stacker app stopped.' : `The engine stopped unexpectedly (code ${exit}).` };
     }
     if (op === 'mount') return json(await this.ask('mount', { name: m.file.name }, m.file));
     if (op === 'unmount') { await this.ask('unmount', { dir: m.dir }); return {}; }
@@ -130,7 +130,7 @@ let notice = '';
   if (was && was.mb && !NATIVE) {
     const mb = Math.max(500, Math.round(Math.min(was.mb, recall(LEARNED) || 1e9, STARTING / MB) * 0.6));
     store(LEARNED, mb);
-    notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Moon Stack keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size. The Moon Stack app (Get the app, top right) has no such limit.`;
+    notice = `This browser closed the page last time while ${was.what} ${was.n} photo${was.n === 1 ? '' : 's'}, for using too much memory. From now on Pluton Lunar Stacker keeps to about ${(mb / 1024).toFixed(1)} GB here, so it will ask for fewer photos or use a smaller Size. The Pluton Lunar Stacker app (Get the app, top right) has no such limit.`;
   }
 }
 const BUDGET = NATIVE ? Infinity : (Number(new URLSearchParams(location.search).get('budget')) || Math.min(STARTING / MB, recall(LEARNED) || 1e9)) * MB;   // budget=<MB> in the address to try it smaller
@@ -169,7 +169,7 @@ function remember(list) {
     const path = `f${++nextFile}/${f.webkitRelativePath || f.name}`;
     files.set(path, f); rows.push([f.lastModified, path]);
   }
-  if (!rows.length) throw new Bad('Those aren\'t raw photos Moon Stack can read (CR3, CR2, DNG, NEF, ARW...).');
+  if (!rows.length) throw new Bad('Those aren\'t raw photos Pluton Lunar Stacker can read (CR3, CR2, DNG, NEF, ARW...).');
   rows.sort((a, b) => a[0] - b[0]);
   const groups = [[rows[0]]];
   for (const r of rows.slice(1)) { if (r[0] - groups.at(-1).at(-1)[0] > GAP) groups.push([]); groups.at(-1).push(r); }
@@ -292,7 +292,7 @@ async function align(s) {
   const good = s.photos.filter((p) => p.ok), z = sizes(s), T = lineUpThreads(z);
   if (!T) {
     const most = Math.max(2, Math.floor((BUDGET - 128 * MB - 24 * z.one) / (4 * z.one)));
-    throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them. The Moon Stack app (Get the app, top right) has no such limit.`);
+    throw new Bad(`The moon is so big in these photos that ${z.n} of them won't fit in the memory this browser gives a page. Try again with about ${most} of them. The Pluton Lunar Stacker app (Get the app, top right) has no such limit.`);
   }
   Object.assign(s, { phase: 'aligning', done: 0, total: 0, text: '' }); busy('lining up', z.n, lineUpNeeds(z, T));
   await main.ready; await give(good.map((p) => p.key));
@@ -309,9 +309,9 @@ async function stack(s) {
   Object.assign(s, { phase: 'stacking', done: 0, total: 0, text: '', note: '' });
   // the biggest Size up to the one chosen that fits in the browser's memory
   const z = sizes(s), want = o.scale, fits = [want, 1.5, 1].filter((x) => x <= want).find((x) => stackNeeds(z, x) <= BUDGET);
-  if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge. The Moon Stack app (Get the app, top right) has no such limit.');
+  if (!fits) throw new Bad('This moon is too big in the frame for a browser to stack, even at 1x. Choose fewer photos, or use a computer with more memory in Chrome or Edge. The Pluton Lunar Stacker app (Get the app, top right) has no such limit.');
   busy('stacking', z.n, Math.max(stackNeeds(z, fits), recall(BUSY, sessionStorage)?.mb * MB || 0));
-  if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}. The Moon Stack app (top right) can make it bigger.`; }
+  if (fits !== want) { o.scale = fits; s.note = `The moon is so big in these photos that ${want}x won't fit in the memory this browser gives a page, so this is ${fits}x${fits === 1 ? ' (the size it is in your photos)' : ''}. The Pluton Lunar Stacker app (top right) can make it bigger.`; }
   const skip = s.order.map((k, i) => (o.skip.includes(k) ? i : -1)).filter((i) => i >= 0).join(',');
   if (s.order.length && s.order.every((k) => o.skip.includes(k) || !s.photos.find((p) => p.key === k).ok)) throw new Bad('Every photo is left out. Bring some back first.');
   await setReady(s, false);
@@ -432,7 +432,7 @@ async function tool() {
     await m.ready;
     if (!looks) looks = (await m.run(['looks'])).looks;
     return { ready: true, looks, build: {}, threads };
-  } catch (e) { bootErr = e.message; throw new Bad(`Moon Stack couldn't start in this browser: ${e.message}`); }
+  } catch (e) { bootErr = e.message; throw new Bad(`Pluton Lunar Stacker couldn't start in this browser: ${e.message}`); }
 }
 export function settings() { try { return JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch (e) { return {}; } }
 function route(method, url, body) {

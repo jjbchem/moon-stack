@@ -1,7 +1,7 @@
 {
- "version": "1.0.0",
- "date": "2026-12-28",
- "notes": "The first Moon Stack app: the same page as the website, with the engine running on your computer, so there's no browser memory limit.",
- "windows": "https://github.com/jjbchem/moon-stack/releases/latest/download/MoonStack-Windows.zip",
- "mac": "https://github.com/jjbchem/moon-stack/releases/latest/download/MoonStack-Mac.zip"
+ "version": "1.1.0",
+ "date": "2026-12-29",
+ "notes": "New name: Pluton Lunar Stacker. A step-by-step guide to shooting the moon (How to shoot, top right). After updating, delete the old Moon Stack.",
+ "windows": "https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Windows.zip",
+ "mac": "https://github.com/jjbchem/moon-stack/releases/latest/download/PlutonLunarStacker-Mac.zip"
 }

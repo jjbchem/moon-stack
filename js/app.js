@@ -1,4 +1,4 @@
-// Moon Stack on the web: Pluton's Moon Stack page (pages/stacker.js, copied by build.py) on a page of its own. The same
+// Pluton Lunar Stacker on the web: Pluton's Moon Stack page (pages/stacker.js, copied by build.py) on a page of its own. The same
 // files run in the downloadable app (moonapp/), where NATIVE says which version this is and updates are checked for.
 import stacker from './pages/stacker.js';
 import { api, settings, notice, NATIVE } from './engine.js';
@@ -21,6 +21,17 @@ dlg.querySelector('.mw-small').after(other);
 function showApp() { showSteps(os); dlg.showModal(); }
 $('mw-get').onclick = showApp;
 
+// the shooting guide: from the header, and from the short tips on the empty page
+const guide = $('mw-guide');
+const showGuide = () => { guide.showModal(); guide.scrollTop = 0; };
+$('mw-how').onclick = showGuide;
+new MutationObserver(() => {
+  const tips = view.querySelector('.stk-tips');
+  if (!tips || tips.nextElementSibling?.classList.contains('mw-guide-link')) return;
+  const b = el('button', 'btn sm mw-guide-link', 'Full guide: how to shoot the moon'); b.type = 'button'; b.onclick = showGuide;
+  tips.after(b);
+}).observe(view, { childList: true, subtree: true });
+
 async function latest() {
   try { const r = await fetch(NATIVE ? `${SITE}version.json` : 'version.json', { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; }
 }
@@ -28,13 +39,13 @@ async function latest() {
 if (NATIVE) {
   $('mw-sub').textContent = 'Many raws of the moon in, one sharp moon out. Running right on this computer: your photos never leave it.';
   $('mw-get').textContent = 'App & updates';
-  $('mw-mode').textContent = `Moon Stack app ${NATIVE.version}, using all ${NATIVE.cores} cores.`;
+  $('mw-mode').textContent = `Pluton Lunar Stacker app ${NATIVE.version}, using all ${NATIVE.cores} cores.`;
   latest().then((j) => {
     if (!j) { $('mw-latest').textContent = `You have version ${NATIVE.version}. (Couldn't check for a newer one: no internet?)`; return; }
     if (!newer(j.version, NATIVE.version)) { $('mw-latest').textContent = `You have the latest version, ${NATIVE.version}.`; return; }
     $('mw-latest').textContent = `Version ${j.version} is out; you have ${NATIVE.version}.`;
     const b = el('div', 'mw-update');
-    b.append(el('b', '', `Moon Stack ${j.version} is out`), el('span', '', ` (you have ${NATIVE.version}). ${j.notes || ''}`));
+    b.append(el('b', '', `Pluton Lunar Stacker ${j.version} is out`), el('span', '', ` (you have ${NATIVE.version}). ${j.notes || ''}`));
     const dl = el('a', 'btn sm primary', os === 'mac' ? 'Download for Mac' : 'Download for Windows');
     dl.href = (os === 'mac' ? j.mac : j.windows) || $(os === 'mac' ? 'mw-dl-mac' : 'mw-dl-win').href; dl.rel = 'noopener';
     const how = el('button', 'btn sm', 'How to update'); how.type = 'button';
@@ -49,4 +60,4 @@ if (NATIVE) {
 }
 
 const ctx = { head: { set: () => {} }, state: { settings: settings() } };
-stacker(view, ctx).catch((e) => { view.textContent = `Moon Stack couldn't start: ${e.message}`; });
+stacker(view, ctx).catch((e) => { view.textContent = `Pluton Lunar Stacker couldn't start: ${e.message}`; });

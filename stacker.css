@@ -178,7 +178,9 @@ code { font-family: var(--mono); font-size: 12px; background: var(--bg); border:
 [data-cls=experimental] { --c: #c86bff; }
 .head h1 { display: flex; align-items: center; gap: 11px; }
 .head h1::before { content: ""; width: 7px; height: 7px; background: var(--c); box-shadow: 0 0 10px var(--c); transform: rotate(45deg); flex: none; }
+.tips li { margin: 6px 0; }
 .head [data-tip]:hover::after { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; transform: none; }
+.rel ul.tips { margin: 8px 0 0; padding-left: 18px; color: var(--soft); }
 input[type=color] { width: 40px; height: 30px; padding: 2px; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel2); }
 .dq-bar { height: 4px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
 .dq-bar i { display: block; height: 100%; width: 0; background: var(--c, var(--cyan)); transition: width .2s; }
